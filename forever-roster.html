@@ -62,8 +62,41 @@
   .fr-gear-note{font-size:12.5px;color:var(--text-dim);margin:0;}
   .q0{color:#9d9d9d !important}.q1{color:#fff !important}.q2{color:#1eff00 !important}.q3{color:#0070dd !important}
   .q4{color:#a335ee !important}.q5{color:#ff8000 !important}
+  .fr-pick-cell{width:28px;padding-right:0 !important;}
+  .fr-pick{accent-color:var(--accent);width:15px;height:15px;cursor:pointer;margin:0;vertical-align:middle;}
+  .fr-pick:disabled{cursor:not-allowed;opacity:.35;}
+  .fr-cmp{
+    background:var(--panel);border:1px solid var(--panel-line);border-radius:10px;
+    padding:14px 16px 12px;margin:0 0 16px;
+  }
+  .fr-cmp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;}
+  .fr-cmp-head h2{font-family:'Cinzel',serif;font-size:15px;color:var(--heading);margin:0 6px 0 0;}
+  .fr-cmp-chip{
+    display:inline-flex;align-items:center;gap:6px;background:var(--chip-bg);border:1px solid var(--panel-line);
+    border-radius:999px;padding:3px 6px 3px 11px;font-size:12px;font-weight:600;
+  }
+  .fr-cmp-chip button{background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:14px;line-height:1;padding:0 3px;}
+  .fr-cmp-chip button:hover{color:var(--text);}
+  .fr-cmp-tools{margin-left:auto;display:flex;gap:8px;align-items:center;}
+  .fr-cmp-tools .btn-ghost{padding:4px 10px;font-size:11.5px;}
+  .fr-cmp-tools label{font-size:12px;color:var(--text-dim);display:flex;gap:6px;align-items:center;cursor:pointer;}
+  .fr-cmp-hint{font-size:12.5px;color:var(--text-dim);margin:0;}
+  .fr-cmp-table{border-collapse:collapse;width:100%;font-size:12.5px;table-layout:fixed;}
+  .fr-cmp-table th,.fr-cmp-table td{padding:6px 10px;border-bottom:1px solid var(--panel-line);text-align:left;vertical-align:top;overflow:hidden;}
+  .fr-cmp-table thead th{font-size:12.5px;font-weight:700;}
+  .fr-cmp-table thead th span{display:block;font-size:11px;font-weight:400;color:var(--text-dim);}
+  .fr-cmp-table th.fr-cmp-slot{width:84px;color:var(--text-dim);font-weight:600;font-size:11.5px;}
+  .fr-cmp-table td a{color:var(--text);text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .fr-cmp-table td a:hover{text-decoration:underline;}
+  .fr-cmp-table tr.same td,.fr-cmp-table tr.same th{opacity:.45;}
+  .fr-cmp-table tr.fr-cmp-sum th,.fr-cmp-table tr.fr-cmp-sum td{border-bottom:none;padding-top:10px;color:var(--text-dim);}
+  .fr-cmp-table tr.fr-cmp-sum b{color:var(--text);}
+  .fr-cmp-none{color:var(--text-dim);}
   @media (max-width:640px){
     .fr-table .hide-sm{display:none;}
+    .fr-cmp-table th.fr-cmp-slot{width:62px;}
+    .fr-cmp-table th,.fr-cmp-table td{padding:6px 6px;}
+    .fr-cmp{padding:12px 10px 10px;}
     .fr-gear td{padding-left:12px;}
   }
 </style>
@@ -89,7 +122,7 @@
     </div>
 
     <h1>Forever roster</h1>
-    <p class="subtitle">Everyone in wooback on WoW Forever, straight from Blizzard. Click a character to see what they're wearing, and claim your own with <b>That's me</b>. Characters show up from level 10, once they've logged out.</p>
+    <p class="subtitle">Everyone in wooback on WoW Forever, straight from Blizzard. Click a character to see what they're wearing<span data-officer-only>, tick up to four to compare their gear side by side</span>, and claim your own with <b>That's me</b>. Characters show up from level 10, once they've logged out.</p>
 
     <p id="status" class="apply-status"></p>
 
@@ -99,10 +132,12 @@
       <span id="count" class="launch-dim" style="font-size:12.5px"></span>
     </div>
 
+    <section class="fr-cmp" id="compare" hidden aria-label="Gear comparison"></section>
+
     <div class="launch-table-wrap">
       <table class="fr-table" id="table" hidden>
         <thead><tr>
-          <th>Character</th><th>Level</th><th class="hide-sm">Class</th>
+          <th class="fr-pick-cell" data-officer-only><span style="position:absolute;left:-9999px">Compare</span></th><th>Character</th><th>Level</th><th class="hide-sm">Class</th>
           <th class="hide-sm">Rank</th><th>Player</th><th></th>
         </tr></thead>
         <tbody id="rows"></tbody>
@@ -145,6 +180,18 @@ let filter = '60';         // 'all' | '60' | 'mine' | a class id
 let query = '';
 const open = new Set();    // slugs whose gear row is showing
 const gear = {};           // slug → PlayerGear | { error }
+const pending = {};        // slug → the in-flight gear request, so two views share one fetch
+
+// The comparison: the ticked characters in the order they were ticked, kept in the URL
+// (#compare=a,b) so a comparison can be pasted to someone. Four columns is as many as reads.
+const MAX_COMPARE = 4;
+// Officers only. Cosmetic like every isOfficer() check: a member can still open any character's
+// gear one row at a time, through the same API route, so there is nothing for the API to refuse.
+const CAN_COMPARE = isOfficer();
+let compare = [];
+let diffOnly = false;
+const COLS = CAN_COMPARE ? 7 : 6;  // the table's columns, the tick box being the seventh
+const COMPARE_SLOTS = SLOT_ORDER.filter(s => s[0] !== 'shirt' && s[0] !== 'tabard');
 
 async function load(refresh){
   setStatus(refresh ? 'Asking Blizzard for the latest roster…' : 'Loading the roster…');
@@ -154,6 +201,8 @@ async function load(refresh){
     const data = await res.json();
     members = data.members || [];
     persistence = data.persistence !== false;
+    if(!refresh) compare = readHash().filter(slug => members.some(m => m.slug === slug)).slice(0, MAX_COMPARE);
+    compare.forEach(ensureGear);
     setStatus(persistence ? '' : "Claiming is unavailable right now: the guild database isn't reachable.", persistence ? '' : 'err');
     render();
   }catch(e){
@@ -189,31 +238,127 @@ function renderFilters(){
   el.hidden = false;
 }
 
+// One item as a quality-coloured Wowhead link, plus its enchant underneath.
+function itemMarkup(i){
+  const extra = (i.enchant ? '&ench=' + i.enchant : '') + (i.gems && i.gems.length ? '&gems=' + i.gems.join(':') : '');
+  return '<a href="' + esc(wowheadHref(i.id)) + '" target="_blank" rel="noopener" data-wowhead="' + esc(wowheadTip(i.id, extra)) + '"' +
+    (i.quality != null ? ' class="q' + i.quality + '"' : '') + '>' + esc(i.name || 'Item ' + i.id) + '</a>' +
+    (i.enchantName ? '<span class="fr-gear-ench">' + esc(i.enchantName) + '</span>' : '');
+}
+
+function slotMap(g){
+  const bySlot = {};
+  ((g && g.items) || []).forEach(i => { bySlot[i.slot] = i; });
+  return bySlot;
+}
+
+// Fetch a character's gear once, however many views want it, then redraw.
+function ensureGear(slug){
+  if(gear[slug] && !gear[slug].error) return Promise.resolve();
+  if(pending[slug]) return pending[slug];
+  delete gear[slug];
+  pending[slug] = (async () => {
+    try{
+      const res = await api('/api/forever/character/' + encodeURIComponent(slug) + '/equipment');
+      gear[slug] = res.ok ? await res.json() : { error: await detail(res, 'Could not load gear (HTTP ' + res.status + ').') };
+    }catch(e){
+      gear[slug] = { error: 'Could not reach the guild tools.' };
+    }
+    delete pending[slug];
+    render();
+  })();
+  return pending[slug];
+}
+
+function readHash(){
+  if(!CAN_COMPARE) return [];
+  const m = location.hash.match(/(?:^#|&)compare=([^&]*)/);
+  return m ? decodeURIComponent(m[1]).split(',').map(s => s.trim().toLowerCase()).filter(Boolean) : [];
+}
+function writeHash(){
+  const url = location.pathname + location.search + (compare.length ? '#compare=' + compare.map(encodeURIComponent).join(',') : '');
+  history.replaceState(null, '', url);
+}
+
+function toggleCompare(slug, on){
+  compare = compare.filter(s => s !== slug);
+  if(on && compare.length < MAX_COMPARE){ compare.push(slug); ensureGear(slug); }
+  writeHash();
+  render();
+}
+
+// Two pieces count as the same when they are the same item with the same enchant.
+const sameItem = (a, b) => !!a && !!b && a.id === b.id && (a.enchant || 0) === (b.enchant || 0);
+
+function renderCompare(){
+  const el = document.getElementById('compare');
+  if(!compare.length){ el.hidden = true; el.innerHTML = ''; return; }
+  const chars = compare.map(slug => members.find(m => m.slug === slug)).filter(Boolean);
+  const chips = chars.map(m =>
+    '<span class="fr-cmp-chip" style="color:' + (CLASS_COLORS[m.class] || 'var(--text)') + '">' + esc(m.name + ' ' + m.surname) +
+    '<button data-uncompare="' + esc(m.slug) + '" aria-label="Stop comparing ' + esc(m.name) + '">×</button></span>').join('');
+  const tools = '<span class="fr-cmp-tools">' +
+    (chars.length >= 2 ? '<label><input type="checkbox" class="fr-pick" id="diffOnly"' + (diffOnly ? ' checked' : '') + '> Only differences</label>' : '') +
+    '<button class="btn-ghost" id="compareClear">Clear</button></span>';
+  let body;
+  if(chars.length < 2){
+    body = '<p class="fr-cmp-hint">Tick another character to compare their gear, up to ' + MAX_COMPARE + ' in all.</p>';
+  }else{
+    const maps = chars.map(m => gear[m.slug] && !gear[m.slug].error ? slotMap(gear[m.slug]) : null);
+    const head = '<tr><th class="fr-cmp-slot"></th>' + chars.map((m, i) => {
+      const g = gear[m.slug];
+      const note = !g ? 'Loading gear…' : g.error ? g.error : 'Level ' + m.level + ' ' + CLASS_LABEL(m.class);
+      return '<th style="color:' + (CLASS_COLORS[m.class] || 'var(--text)') + '">' + esc(m.name + ' ' + m.surname) +
+        '<span' + (g && g.error ? ' title="' + esc(g.error) + '"' : '') + '>' + esc(note) + '</span></th>';
+    }).join('') + '</tr>';
+    const loaded = maps.filter(Boolean);
+    let shown = 0;
+    const rows = COMPARE_SLOTS.map(([key, label]) => {
+      const items = maps.map(mp => mp ? mp[key] : undefined);
+      if(loaded.length && loaded.every(mp => !mp[key])) return '';          // nobody wears anything there
+      const same = loaded.length === maps.length && items.every(i => sameItem(i, items[0]));
+      if(same && diffOnly) return '';
+      shown++;
+      return '<tr' + (same ? ' class="same"' : '') + '><th class="fr-cmp-slot">' + esc(label) + '</th>' +
+        items.map((i, n) => '<td>' + (!maps[n] ? '' : i ? itemMarkup(i) : '<span class="fr-cmp-none">Empty</span>') + '</td>').join('') + '</tr>';
+    }).join('');
+    // A rough read on overall gear, since Blizzard gives Forever items no item level.
+    const sum = '<tr class="fr-cmp-sum"><th class="fr-cmp-slot">Overall</th>' + maps.map(mp => {
+      if(!mp) return '<td></td>';
+      const list = COMPARE_SLOTS.map(s => mp[s[0]]).filter(Boolean);
+      const q = n => list.filter(i => i.quality === n).length;
+      const ench = list.filter(i => i.enchant).length;
+      return '<td><b>' + q(4) + '</b> epic · <b>' + q(3) + '</b> rare · <b>' + q(2) + '</b> uncommon<br><b>' + ench + '</b> of ' + list.length + ' enchanted</td>';
+    }).join('') + '</tr>';
+    const empty = diffOnly && !shown && loaded.length === maps.length
+      ? '<tr><td colspan="' + (chars.length + 1) + '" class="fr-cmp-none">Every slot matches.</td></tr>' : '';
+    // Each character column needs ~120px to read; past what the screen holds, it scrolls sideways.
+    body = '<div class="launch-table-wrap"><table class="fr-cmp-table" style="min-width:' + (62 + chars.length * 120) + 'px"><thead>' + head + '</thead><tbody>' + rows + empty + sum + '</tbody></table></div>';
+  }
+  el.innerHTML = '<div class="fr-cmp-head"><h2>Compare gear</h2>' + chips + tools + '</div>' + body;
+  el.hidden = false;
+}
+
 function gearRow(slug){
   const g = gear[slug];
   let body;
   if(!g) body = '<p class="fr-gear-note">Loading gear from Blizzard…</p>';
   else if(g.error) body = '<p class="fr-gear-note">' + esc(g.error) + '</p>';
   else{
-    const bySlot = {};
-    (g.items || []).forEach(i => { bySlot[i.slot] = i; });
-    const order = SLOT_ORDER.map(s => s[0]).filter(k => bySlot[k] && !['shirt','tabard'].includes(k));
+    const bySlot = slotMap(g);
+    const order = COMPARE_SLOTS.map(s => s[0]).filter(k => bySlot[k]);
     if(!order.length) body = '<p class="fr-gear-note">Nothing equipped.</p>';
     else body = '<div class="fr-gear-list">' + order.map(k => {
-      const i = bySlot[k];
-      const extra = (i.enchant ? '&ench=' + i.enchant : '') + (i.gems && i.gems.length ? '&gems=' + i.gems.join(':') : '');
       return '<div class="fr-gear-item"><span class="fr-gear-slot">' + esc(slotLabel(k)) + '</span><span style="min-width:0">' +
-        '<a href="' + esc(wowheadHref(i.id)) + '" target="_blank" rel="noopener" data-wowhead="' + esc(wowheadTip(i.id, extra)) + '"' +
-        (i.quality != null ? ' class="q' + i.quality + '"' : '') + '>' + esc(i.name || 'Item ' + i.id) + '</a>' +
-        (i.enchantName ? '<span class="fr-gear-ench">' + esc(i.enchantName) + '</span>' : '') +
-        '</span></div>';
+        itemMarkup(bySlot[k]) + '</span></div>';
     }).join('') + '</div>';
   }
-  return '<tr class="fr-gear" data-gear="' + esc(slug) + '"><td colspan="6">' + body + '</td></tr>';
+  return '<tr class="fr-gear" data-gear="' + esc(slug) + '"><td colspan="' + COLS + '">' + body + '</td></tr>';
 }
 
 function render(){
   renderFilters();
+  renderCompare();
   const list = members.filter(matches);
   document.getElementById('toolbar').hidden = false;
   document.getElementById('count').textContent = list.length + ' of ' + members.length + ' characters';
@@ -225,8 +370,13 @@ function render(){
     if(persistence && m.mine) act = '<button class="btn-ghost" data-unclaim="' + esc(m.slug) + '">Not me</button>';
     else if(persistence && !m.owner) act = '<button class="btn-ghost" data-claim="' + esc(m.slug) + '">That\'s me</button>';
     const isOpen = open.has(m.slug);
+    const picked = compare.includes(m.slug);
+    const full = !picked && compare.length >= MAX_COMPARE;
+    const pick = !CAN_COMPARE ? '' : '<td class="fr-pick-cell"><input type="checkbox" class="fr-pick" data-compare="' + esc(m.slug) + '"' +
+      (picked ? ' checked' : '') + (full ? ' disabled title="Compare up to ' + MAX_COMPARE + ' at a time"' : '') +
+      ' aria-label="Compare ' + esc(m.name + ' ' + m.surname) + '"></td>';
     return '<tr class="fr-row' + (isOpen ? ' open' : '') + '" data-slug="' + esc(m.slug) + '" tabindex="0" aria-expanded="' + isOpen + '">' +
-      '<td><span class="fr-chev">›</span> <span class="fr-name" style="color:' + color + '">' + esc(m.name) +
+      pick + '<td><span class="fr-chev">›</span> <span class="fr-name" style="color:' + color + '">' + esc(m.name) +
         ' <span class="fr-surname">' + esc(m.surname) + '</span></span></td>' +
       '<td class="fr-lvl">' + esc(m.level) + '</td>' +
       '<td class="hide-sm" style="color:' + color + '">' + esc(CLASS_LABEL(m.class)) + '</td>' +
@@ -236,7 +386,7 @@ function render(){
       (isOpen ? gearRow(m.slug) : '');
   }).join('');
   document.getElementById('rows').innerHTML = rows ||
-    '<tr><td colspan="6" class="launch-dim">No characters match.</td></tr>';
+    '<tr><td colspan="' + COLS + '" class="launch-dim">No characters match.</td></tr>';
   document.getElementById('table').hidden = false;
   loadWowhead();
 }
@@ -245,15 +395,7 @@ async function toggleGear(slug){
   if(open.has(slug)){ open.delete(slug); render(); return; }
   open.add(slug);
   render();
-  if(gear[slug] && !gear[slug].error) return;
-  delete gear[slug];
-  try{
-    const res = await api('/api/forever/character/' + encodeURIComponent(slug) + '/equipment');
-    gear[slug] = res.ok ? await res.json() : { error: await detail(res, 'Could not load gear (HTTP ' + res.status + ').') };
-  }catch(e){
-    gear[slug] = { error: 'Could not reach the guild tools.' };
-  }
-  if(open.has(slug)) render();
+  await ensureGear(slug);
 }
 
 async function claim(slug, method){
@@ -287,7 +429,7 @@ document.getElementById('rows').addEventListener('click', e => {
   if(c){ e.stopPropagation(); claim(c.dataset.claim, 'POST'); return; }
   const u = e.target.closest('[data-unclaim]');
   if(u){ e.stopPropagation(); claim(u.dataset.unclaim, 'DELETE'); return; }
-  if(e.target.closest('a')) return;
+  if(e.target.closest('a') || e.target.closest('.fr-pick-cell')) return;
   const row = e.target.closest('.fr-row');
   if(row) toggleGear(row.dataset.slug);
 });
@@ -295,6 +437,25 @@ document.getElementById('rows').addEventListener('keydown', e => {
   if(e.key !== 'Enter' && e.key !== ' ') return;
   const row = e.target.closest('.fr-row');
   if(row && e.target === row){ e.preventDefault(); toggleGear(row.dataset.slug); }
+});
+document.getElementById('rows').addEventListener('change', e => {
+  const box = e.target.closest('[data-compare]');
+  if(box) toggleCompare(box.dataset.compare, box.checked);
+});
+document.getElementById('compare').addEventListener('click', e => {
+  const x = e.target.closest('[data-uncompare]');
+  if(x){ toggleCompare(x.dataset.uncompare, false); return; }
+  if(e.target.id === 'compareClear'){ compare = []; writeHash(); render(); }
+});
+document.getElementById('compare').addEventListener('change', e => {
+  if(e.target.id === 'diffOnly'){ diffOnly = e.target.checked; render(); }
+});
+// A comparison link pasted into a tab that already has the roster open changes only the hash,
+// which reloads nothing, so pick the new selection up here. Our own replaceState doesn't fire it.
+window.addEventListener('hashchange', () => {
+  compare = readHash().filter(slug => members.some(m => m.slug === slug)).slice(0, MAX_COMPARE);
+  compare.forEach(ensureGear);
+  render();
 });
 document.getElementById('refreshBtn').addEventListener('click', () => load(true));
 

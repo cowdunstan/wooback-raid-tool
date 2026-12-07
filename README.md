@@ -151,7 +151,15 @@ session.
   player. Blizzard sends ranks as numbers; `FOREVER_RANKS` in `menu.js` names them (Guild master,
   Officer, Member, Initiate) and needs changing if the ranks are renamed in game. The list is filtered by level 60 (the default), everyone, your own, or class, and searchable by
   name or player. Clicking a row opens the character's live gear underneath, with Wowhead
-  tooltips. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
+  tooltips. For **officers**, ticking up to four characters opens **Compare gear** above the table: their gear
+  slot by slot in columns, a slot where everyone wears the same item with the same enchant
+  dimmed (or hidden with *Only differences*), and an *Overall* line counting epic, rare and
+  uncommon pieces and enchanted slots, since Blizzard gives Forever items no item level. The
+  ticked characters live in the URL (`#compare=slug,slug`), so a comparison can be shared
+  as a link. It reads the same equipment route as the gear row, so there is nothing new on
+  the API. Officers only, and cosmetically so: the tick boxes and panel are hidden from members
+  and a `#compare` link does nothing for them, but a member can still open each character's
+  gear one row at a time, so there is nothing for the API to refuse. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
   a character someone else has claimed is an officer's to change. Officers also get
   **Refresh from Blizzard**, which skips the roster cache. Teams aren't shown here.
 - **`forever-teams.html`** *(root, officers only)* — assigning Forever characters to the two
@@ -293,8 +301,9 @@ session.
   that text exists nowhere else, since an enchant id is not a spell id — while
   **gems** arrive as bare item ids and are named by **Wowhead**, which also
   supplies every hover tooltip. `WOWHEAD_DOMAIN` in `menu.js` selects the
-  expansion (`classic`, `tbc`, …) and is the one line to change as the guild
-  progresses. Item names link to `item.html`, not out to Wowhead. A slot can list more than one item: `playerDetails` covers the whole
+  Wowhead database by where the page lives: `tbc` under `legacy/` (the expansion
+  the Anniversary realms are on, changed as they progress) and `forever` for the
+  WoW Forever pages at the root. Neither database has the other game's items. Item names link to `item.html`, not out to Wowhead. A slot can list more than one item: `playerDetails` covers the whole
   night, so a mid-raid swap shows up as "also worn".
 - **`item.html`** — the **item page**, open to any signed-in tier: which guild
   characters have the item equipped in their latest logged raid (a gem matches the

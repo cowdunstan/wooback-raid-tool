@@ -15,8 +15,8 @@
 
 const STORE_KEY = 'vashj_groups';
 
-// Max level for the current expansion — flip when the guild moves on, the way
-// WOWHEAD_DOMAIN is flipped in menu.js. Only max-level characters belong in a raid
+// Max level for the current expansion — flip when the guild moves on, along with
+// the legacy/ branch of WOWHEAD_DOMAIN in menu.js. Only max-level characters belong in a raid
 // group; a raider who signed up to both raids otherwise expands their sub-cap bank
 // and leveling alts into the pool. Level 0 means never synced (or off the guild
 // roster) — kept as "unknown" so a real raider isn't dropped before the first sync.

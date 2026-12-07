@@ -94,11 +94,16 @@ const API_BASE = (location.hostname === 'localhost' || location.hostname === '12
    the widget keys off `data-wowhead`, not the href, so an internal link tooltips
    exactly like an external one.
 
-   WOWHEAD_DOMAIN is the expansion the Anniversary realms are on: 'classic'
-   (vanilla), 'tbc', 'wotlk'. One line to flip when the guild progresses. It has
-   to ride along in `data-wowhead` too: without it the widget reads the link as
-   retail — retail tooltip data, and a retail href once it rewrites the link. */
-const WOWHEAD_DOMAIN = 'tbc';
+   WOWHEAD_DOMAIN is the Wowhead database a page's tooltips come from, and the site
+   runs two games, so it depends on where the page lives. The TBC tools, under
+   legacy/, use 'tbc': the Anniversary realms' expansion ('classic', 'tbc', 'wotlk'),
+   flipped with LEVEL_CAP in groups.js when they progress. The WoW Forever pages, at
+   the root, use 'forever', Wowhead's own Forever database. Neither knows the other's
+   items: 'classic' has only what Forever reused (Feralheart, say), not its new items,
+   and Cuffs of Devastation exists only in 'tbc'. It has to ride along in
+   `data-wowhead` too: without it the widget reads the link as retail — retail
+   tooltip data, and a retail href once it rewrites the link. */
+const WOWHEAD_DOMAIN = /\/legacy\//.test(location.pathname) ? 'tbc' : 'forever';
 var whTooltips = { colorLinks:true, iconizeLinks:true, renameLinks:true };
 
 function whEsc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){

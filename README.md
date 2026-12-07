@@ -29,6 +29,8 @@ under **`/legacy/`**.
 /launch.html         any signed-in member — the WoW Forever launch poll
 /launch-responses.html  officers — review of the launch poll
 /photobook.html      any signed-in member — the guild photobook, moderated and AI-tagged
+/forever-roster.html any signed-in member — the WoW Forever guild roster, live from Blizzard
+/forever-teams.html  officers — assigning Forever characters to the Iron and Storm raid teams
 /styles.css /menu.js /app.js /groups.js /loot-prio.js /my-priority.js /loot-sheet.js
 /apply-questions.js  the application's question list, shared by apply, applications, application-stats
 /launch-questions.js the launch poll's question list, shared by launch + launch-responses
@@ -108,7 +110,7 @@ session.
   cards hidden from members). The old interest poll (`legacy/forever.html`) is no longer
   carded here; it is still in the `legacy/` nav. Every signed-in Forever page — this
   one, `launch.html`, `launch-responses.html`, `applications.html`,
-  `application-stats.html` — carries the hamburger with `data-nav="forever"`, which
+  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html` — carries the hamburger with `data-nav="forever"`, which
   makes `menu.js` render `FOREVER_NAV_LINKS` (the root pages, plus a link across to the
   TBC tools) instead of the `legacy/` `NAV_LINKS`. `apply.html` is public and has none.
 - **`launch.html`** *(root, any signed-in tier)* — the **WoW Forever launch poll**, for
@@ -144,6 +146,27 @@ session.
   60 by 9 Dec · group · who they raid with, every answer behind a toggle, their linked TBC main if any, and
   Delete). A member who opens it is sent to `launch.html`. The gate is cosmetic; the routes
   are `RequireOfficer`.
+- **`forever-roster.html`** *(root, any signed-in tier)* — the **WoW Forever guild roster**,
+  live from Blizzard (`GET /api/forever/roster`): character, level, class, guild rank and
+  player. Blizzard sends ranks as numbers; `FOREVER_RANKS` in `menu.js` names them (Guild master,
+  Officer, Member, Initiate) and needs changing if the ranks are renamed in game. The list is filtered by level 60 (the default), everyone, your own, or class, and searchable by
+  name or player. Clicking a row opens the character's live gear underneath, with Wowhead
+  tooltips. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
+  a character someone else has claimed is an officer's to change. Officers also get
+  **Refresh from Blizzard**, which skips the roster cache. Teams aren't shown here.
+- **`forever-teams.html`** *(root, officers only)* — assigning Forever characters to the two
+  raid teams: **Iron**, the sweaty parsing group, and **Storm**, the semi-hardcore one, each
+  with its own bench. The launch poll asks for those groups by their old names (`sweaty`,
+  `semi`). Five columns: unassigned (level 60 by default, or everyone, and searchable), Iron,
+  Iron bench, Storm and Storm bench, each team with a tank / healer / DPS tally. A card is
+  moved by dragging or by its team menu, and an officer sets its **role** there too: the role
+  is the officer's call, not the poll's. Each change saves at once (`PUT
+  /api/forever/characters/{slug}`). A card shows its linked player's poll answers: spec and
+  off spec, their main if it's another class, and which team they asked for, in amber when
+  it isn't the one they're on. **link to a player** links an unclaimed character, or fixes a
+  wrong claim, from a list of every member and poll respondent. A character that has left
+  the guild stays on its team, dashed, until an officer moves it. A member who opens the page
+  is sent to the roster. The gate is cosmetic; the routes are `RequireOfficer`.
 - **`photobook.html`** *(root, any signed-in member)* — the guild photobook.
   **Upload a photo** opens a dialog for a screenshot or photo and an optional caption. Dropping
   or pasting (Ctrl+V) an image anywhere on the page opens it with that image already in; dragging
@@ -725,6 +748,29 @@ A .NET 8 Minimal-API app (EF Core + Npgsql). Routes:
   (`PhotoImages`, `bytea`, kept apart from `Photos` so listing never reads them). Now that every
   member can upload, object storage such as Cloudflare R2 is the move if the database grows
   uncomfortably.
+- **Forever roster and teams** — the roster is Blizzard's, fetched live; what the guild adds
+  (who a character belongs to, its team and role) is the `ForeverCharacters` table, keyed on
+  Blizzard's `name-surname` slug and kept apart from the TBC `Characters` so a Forever
+  character never reaches a TBC report. A row exists only once a character is claimed, linked
+  or assigned. Any signed-in session: `GET /api/forever/roster` returns `{ persistence,
+  members: [{ name, surname, slug, rank, level, class, raceId, owner, mine }] }`, highest rank
+  first, cached for `CacheTtlSeconds` (`?refresh=1` skips the cache for an **officer** and is
+  ignored for anyone else). `owner` is the claimant's name, the same one the rest of the site
+  shows (server nickname, then display name). It reads without the database, just with no
+  owners, and `persistence: false` says so. `GET /api/forever/character/{slug}/equipment`
+  returns a character's live gear in the character sheet's `PlayerGear` shape. A **404** there
+  can mean no such character, one under level 10 or not yet logged out, or a player who has
+  switched off Battle.net's *Community Sites and Apps* privacy setting — Blizzard doesn't say
+  which. `POST /api/forever/characters/{slug}/claim` claims a roster character as the
+  caller's; **409** if someone else holds it. `DELETE` on the same path lets go: the owner's
+  own, or anyone's for an officer, keeping its team and role. **Officers**: `GET
+  /api/forever/teams` returns every roster character with its owner, team and role, plus
+  stored ones that have left the roster but are still claimed or on a team (`onRoster:
+  false`), and `people`: every `Member` and launch poll respondent, by Discord id, with their
+  poll's class, spec, off spec, group and character name. `PUT /api/forever/characters/{slug}`
+  `{ team, role, ownerUid }` replaces all three (null clears); team is `iron`, `iron-bench`,
+  `storm` or `storm-bench`, role `tank`, `healer` or `dps`. Teams and roles reach no member
+  route. See *Blizzard credentials* for the namespaces.
 - **Health** — `/healthz` (liveness), `/readyz` (DB reachability + error detail).
 
 Non-secret config (Discord client id, guild id, role ids, WCL guild identity)
@@ -833,6 +879,16 @@ Classic Era (`profile-classic1x-us`) both 404 on the guild, and the realm is mis
 from their realm indexes entirely. Officer-gated. The sync itself never creates,
 deletes, or ignores a character — it only updates guild fields and refills the import
 scratch table; characters are created solely by the explicit **Import selected** step.
+
+**WoW Forever** has its own namespaces, under `Blizzard:Forever`, and shares the
+credentials, host and locale above. Blizzard hasn't documented them; the community found
+them by probing. They are `profile-forever-us` for characters and guilds, and
+`static-forever-us` for game data. `dynamic-forever-us` exists too, but nothing reads it
+yet. Forever is **realmless**: the realm index is a 404 and always will be. A guild is
+`/data/wow/guild/{slug}`, and a character is `/profile/wow/character/{name}-{surname}`,
+lowercase. A character appears from level 10, once it has logged out. The guild is
+`wooback`, Alliance. These feed the `/api/forever/*` routes behind the Forever roster and teams pages. The TBC sync,
+import and **Refresh gear** still speak only `classicann`.
 
 ### 6. Loot sheets
 - One document per phase: **P3** (Black Temple, Hyjal) and **P2** (SSC, Tempest

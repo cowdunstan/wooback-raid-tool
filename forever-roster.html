@@ -1,0 +1,302 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Access gate, the same as forever-home.html's: any signed-in tier, bounced to the landing page
+   without an unexpired session. Cosmetic like every gate: /api/forever/* checks the session. */
+(function(){
+  function valid(tok){
+    if(!tok) return false;
+    try{
+      var p = tok.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+      while(p.length % 4) p += '=';
+      var payload = JSON.parse(atob(p));
+      return payload.exp && payload.exp > Math.floor(Date.now()/1000);
+    }catch(e){ return false; }
+  }
+  var tok = null;
+  try{ tok = localStorage.getItem('vashj_session'); }catch(e){}
+  if(!valid(tok)){
+    try{ localStorage.removeItem('vashj_session'); }catch(e){}
+    location.replace('index.html');
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Forever roster — wooback</title>
+<style>
+  .fr-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;}
+  .fr-search{
+    background:var(--well);border:1px solid var(--panel-line);border-radius:999px;color:var(--text);
+    padding:6px 14px;font-size:12.5px;font-family:'Inter',sans-serif;min-width:200px;
+  }
+  .fr-search:focus{outline:none;border-color:var(--accent-dim);}
+  .fr-table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums;}
+  .fr-table th,.fr-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--panel-line);}
+  .fr-table th{color:var(--text-dim);font-weight:600;font-size:11.5px;}
+  .fr-table th.num,.fr-table td.num{text-align:right;}
+  .fr-row{cursor:pointer;}
+  .fr-row:hover td{background:rgba(var(--accent-rgb),.05);}
+  .fr-row.open td{background:rgba(var(--accent-rgb),.08);}
+  .fr-name{font-weight:600;}
+  .fr-surname{font-weight:400;opacity:.8;}
+  .fr-chev{display:inline-block;width:12px;color:var(--text-dim);transition:transform .15s;}
+  .fr-row.open .fr-chev{transform:rotate(90deg);}
+  .fr-lvl{color:var(--text);}
+  .fr-rank{color:var(--text-dim);}
+  .fr-rank.lead{color:var(--accent);}
+  .fr-owner{color:var(--text-dim);}
+  .fr-mine{color:var(--accent);font-weight:600;}
+  .fr-act{text-align:right;white-space:nowrap;}
+  .fr-act .btn-ghost{padding:4px 10px;font-size:11.5px;}
+  .fr-gear td{background:var(--well);padding:12px 16px 14px 32px;}
+  .fr-gear-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 18px;margin:0;}
+  .fr-gear-item{display:flex;gap:8px;font-size:12.5px;min-width:0;}
+  .fr-gear-slot{color:var(--text-dim);width:70px;flex-shrink:0;}
+  .fr-gear-item a{color:var(--text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .fr-gear-item a:hover{text-decoration:underline;}
+  .fr-gear-ench{display:block;font-size:11px;color:#1eff00;}
+  .fr-gear-note{font-size:12.5px;color:var(--text-dim);margin:0;}
+  .q0{color:#9d9d9d !important}.q1{color:#fff !important}.q2{color:#1eff00 !important}.q3{color:#0070dd !important}
+  .q4{color:#a335ee !important}.q5{color:#ff8000 !important}
+  @media (max-width:640px){
+    .fr-table .hide-sm{display:none;}
+    .fr-gear td{padding-left:12px;}
+  }
+</style>
+
+<div class="app">
+  <div class="wrap stats-wrap">
+    <div class="authbar">
+      <span class="authbar-left">
+        <div class="nav">
+          <button class="hamburger" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="navDrawer">
+            <span></span><span></span><span></span>
+          </button>
+          <nav class="nav-drawer" id="navDrawer" data-nav="forever"></nav>
+        </div>
+        <a href="forever-home.html"><img src="logo.png" alt="WoW Forever home" width="36" height="36" style="display:block"></a>
+        <span class="eyebrow">WoW Forever</span>
+      </span>
+      <span class="authbar-right">
+        <span id="authWho" class="auth-who"></span>
+        <button class="btn-ghost" id="refreshBtn" data-officer-only>Refresh from Blizzard</button>
+        <button class="btn-ghost" onclick="logout()">Sign out</button>
+      </span>
+    </div>
+
+    <h1>Forever roster</h1>
+    <p class="subtitle">Everyone in wooback on WoW Forever, straight from Blizzard. Click a character to see what they're wearing, and claim your own with <b>That's me</b>. Characters show up from level 10, once they've logged out.</p>
+
+    <p id="status" class="apply-status"></p>
+
+    <div id="filters" class="launch-filters" hidden></div>
+    <div class="fr-toolbar" id="toolbar" hidden>
+      <input id="search" class="fr-search" type="search" placeholder="Search name or owner" aria-label="Search the roster">
+      <span id="count" class="launch-dim" style="font-size:12.5px"></span>
+    </div>
+
+    <div class="launch-table-wrap">
+      <table class="fr-table" id="table" hidden>
+        <thead><tr>
+          <th>Character</th><th>Level</th><th class="hide-sm">Class</th>
+          <th class="hide-sm">Rank</th><th>Player</th><th></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="menu.js"></script>
+<script>
+// API_BASE, sessionToken, logout, isOfficer, SLOT_ORDER, slotLabel, wowheadHref, wowheadTip and
+// loadWowhead come from menu.js; the class colours from its RH module.
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function api(path, opts){
+  const res = await fetch(API_BASE + path, Object.assign({
+    headers: { 'Authorization': 'Bearer ' + sessionToken() }
+  }, opts));
+  if(res.status === 401){ setStatus('Session expired — signing out…', 'err'); setTimeout(logout, 1200); throw new Error('401'); }
+  return res;
+}
+
+function setStatus(msg, kind){
+  const el = document.getElementById('status');
+  el.textContent = msg || '';
+  el.className = 'apply-status' + (kind ? ' ' + kind : '');
+}
+
+async function detail(res, fallback){
+  try{ const j = await res.json(); return j.detail || fallback; }catch(e){ return fallback; }
+}
+
+const CLASS_COLORS = (typeof RH !== 'undefined' && RH.CLASS_COLORS) || {};
+const CLASS_LABEL = c => c ? c[0].toUpperCase() + c.slice(1) : '—';
+
+let members = [];
+let persistence = true;
+let filter = '60';         // 'all' | '60' | 'mine' | a class id
+let query = '';
+const open = new Set();    // slugs whose gear row is showing
+const gear = {};           // slug → PlayerGear | { error }
+
+async function load(refresh){
+  setStatus(refresh ? 'Asking Blizzard for the latest roster…' : 'Loading the roster…');
+  try{
+    const res = await api('/api/forever/roster' + (refresh ? '?refresh=1' : ''));
+    if(!res.ok){ setStatus(await detail(res, 'Could not load the roster (HTTP ' + res.status + ').'), 'err'); return; }
+    const data = await res.json();
+    members = data.members || [];
+    persistence = data.persistence !== false;
+    setStatus(persistence ? '' : "Claiming is unavailable right now: the guild database isn't reachable.", persistence ? '' : 'err');
+    render();
+  }catch(e){
+    if(String(e.message) !== '401') setStatus('Could not reach the guild tools.', 'err');
+  }
+}
+
+function matches(m){
+  if(filter === '60' && m.level !== 60) return false;
+  if(filter === 'mine' && !m.mine) return false;
+  if(filter !== 'all' && filter !== '60' && filter !== 'mine' && m.class !== filter) return false;
+  if(query){
+    const hay = (m.name + ' ' + m.surname + ' ' + (m.owner || '')).toLowerCase();
+    if(!hay.includes(query)) return false;
+  }
+  return true;
+}
+
+function renderFilters(){
+  const n = pred => members.filter(pred).length;
+  const chips = [
+    ['all', 'Everyone', members.length],
+    ['60', 'Level 60', n(m => m.level === 60)],
+    ['mine', 'Mine', n(m => m.mine)]
+  ];
+  const classes = [...new Set(members.map(m => m.class).filter(Boolean))].sort();
+  classes.forEach(c => chips.push([c, CLASS_LABEL(c), n(m => m.class === c)]));
+  const el = document.getElementById('filters');
+  el.innerHTML = chips.map(([id, label, count]) =>
+    '<button class="launch-filter' + (filter === id ? ' active' : '') + '" data-filter="' + esc(id) + '">' +
+      (CLASS_COLORS[id] ? '<span class="swatch" style="background:' + CLASS_COLORS[id] + '"></span>' : '') +
+      esc(label) + ' <b>' + count + '</b></button>').join('');
+  el.hidden = false;
+}
+
+function gearRow(slug){
+  const g = gear[slug];
+  let body;
+  if(!g) body = '<p class="fr-gear-note">Loading gear from Blizzard…</p>';
+  else if(g.error) body = '<p class="fr-gear-note">' + esc(g.error) + '</p>';
+  else{
+    const bySlot = {};
+    (g.items || []).forEach(i => { bySlot[i.slot] = i; });
+    const order = SLOT_ORDER.map(s => s[0]).filter(k => bySlot[k] && !['shirt','tabard'].includes(k));
+    if(!order.length) body = '<p class="fr-gear-note">Nothing equipped.</p>';
+    else body = '<div class="fr-gear-list">' + order.map(k => {
+      const i = bySlot[k];
+      const extra = (i.enchant ? '&ench=' + i.enchant : '') + (i.gems && i.gems.length ? '&gems=' + i.gems.join(':') : '');
+      return '<div class="fr-gear-item"><span class="fr-gear-slot">' + esc(slotLabel(k)) + '</span><span style="min-width:0">' +
+        '<a href="' + esc(wowheadHref(i.id)) + '" target="_blank" rel="noopener" data-wowhead="' + esc(wowheadTip(i.id, extra)) + '"' +
+        (i.quality != null ? ' class="q' + i.quality + '"' : '') + '>' + esc(i.name || 'Item ' + i.id) + '</a>' +
+        (i.enchantName ? '<span class="fr-gear-ench">' + esc(i.enchantName) + '</span>' : '') +
+        '</span></div>';
+    }).join('') + '</div>';
+  }
+  return '<tr class="fr-gear" data-gear="' + esc(slug) + '"><td colspan="6">' + body + '</td></tr>';
+}
+
+function render(){
+  renderFilters();
+  const list = members.filter(matches);
+  document.getElementById('toolbar').hidden = false;
+  document.getElementById('count').textContent = list.length + ' of ' + members.length + ' characters';
+  const rows = list.map(m => {
+    const color = CLASS_COLORS[m.class] || 'var(--text)';
+    const owner = m.mine ? '<span class="fr-mine">You</span>'
+      : m.owner ? '<span class="fr-owner">' + esc(m.owner) + '</span>' : '<span class="launch-dim">—</span>';
+    let act = '';
+    if(persistence && m.mine) act = '<button class="btn-ghost" data-unclaim="' + esc(m.slug) + '">Not me</button>';
+    else if(persistence && !m.owner) act = '<button class="btn-ghost" data-claim="' + esc(m.slug) + '">That\'s me</button>';
+    const isOpen = open.has(m.slug);
+    return '<tr class="fr-row' + (isOpen ? ' open' : '') + '" data-slug="' + esc(m.slug) + '" tabindex="0" aria-expanded="' + isOpen + '">' +
+      '<td><span class="fr-chev">›</span> <span class="fr-name" style="color:' + color + '">' + esc(m.name) +
+        ' <span class="fr-surname">' + esc(m.surname) + '</span></span></td>' +
+      '<td class="fr-lvl">' + esc(m.level) + '</td>' +
+      '<td class="hide-sm" style="color:' + color + '">' + esc(CLASS_LABEL(m.class)) + '</td>' +
+      '<td class="hide-sm fr-rank' + (m.rank <= 1 ? ' lead' : '') + '">' + esc(foreverRank(m.rank)) + '</td>' +
+      '<td>' + owner + '</td>' +
+      '<td class="fr-act">' + act + '</td></tr>' +
+      (isOpen ? gearRow(m.slug) : '');
+  }).join('');
+  document.getElementById('rows').innerHTML = rows ||
+    '<tr><td colspan="6" class="launch-dim">No characters match.</td></tr>';
+  document.getElementById('table').hidden = false;
+  loadWowhead();
+}
+
+async function toggleGear(slug){
+  if(open.has(slug)){ open.delete(slug); render(); return; }
+  open.add(slug);
+  render();
+  if(gear[slug] && !gear[slug].error) return;
+  delete gear[slug];
+  try{
+    const res = await api('/api/forever/character/' + encodeURIComponent(slug) + '/equipment');
+    gear[slug] = res.ok ? await res.json() : { error: await detail(res, 'Could not load gear (HTTP ' + res.status + ').') };
+  }catch(e){
+    gear[slug] = { error: 'Could not reach the guild tools.' };
+  }
+  if(open.has(slug)) render();
+}
+
+async function claim(slug, method){
+  setStatus('');
+  try{
+    const res = await api('/api/forever/characters/' + encodeURIComponent(slug) + '/claim', { method });
+    if(!res.ok){ setStatus(await detail(res, 'That didn\'t work (HTTP ' + res.status + ').'), 'err'); return; }
+    const m = members.find(x => x.slug === slug);
+    if(m){
+      m.mine = method === 'POST';
+      m.owner = m.mine ? (sessionName() || 'You') : null;
+    }
+    render();
+  }catch(e){
+    if(String(e.message) !== '401') setStatus('Could not reach the guild tools.', 'err');
+  }
+}
+
+document.getElementById('filters').addEventListener('click', e => {
+  const b = e.target.closest('[data-filter]');
+  if(!b) return;
+  filter = b.dataset.filter;
+  render();
+});
+document.getElementById('search').addEventListener('input', e => {
+  query = e.target.value.trim().toLowerCase();
+  render();
+});
+document.getElementById('rows').addEventListener('click', e => {
+  const c = e.target.closest('[data-claim]');
+  if(c){ e.stopPropagation(); claim(c.dataset.claim, 'POST'); return; }
+  const u = e.target.closest('[data-unclaim]');
+  if(u){ e.stopPropagation(); claim(u.dataset.unclaim, 'DELETE'); return; }
+  if(e.target.closest('a')) return;
+  const row = e.target.closest('.fr-row');
+  if(row) toggleGear(row.dataset.slug);
+});
+document.getElementById('rows').addEventListener('keydown', e => {
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  const row = e.target.closest('.fr-row');
+  if(row && e.target === row){ e.preventDefault(); toggleGear(row.dataset.slug); }
+});
+document.getElementById('refreshBtn').addEventListener('click', () => load(true));
+
+load(false);
+</script>

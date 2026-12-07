@@ -44,4 +44,33 @@ public class BlizzardOptions
     public string RosterUrl =>
         $"{ApiHost.TrimEnd('/')}/data/wow/guild/{RealmSlug}/{GuildSlug}/roster" +
         $"?namespace={Namespace}&locale={Locale}";
+
+    /// <summary>WoW: Forever, which shares the credentials, host and locale above but
+    /// nothing else. See <see cref="BlizzardForeverOptions"/>.</summary>
+    public BlizzardForeverOptions Forever { get; set; } = new();
+}
+
+/// <summary>
+/// The WoW: Forever namespaces (<c>Blizzard:Forever</c>). Blizzard hasn't documented
+/// them; the community found them by probing, and they answer to our client-credentials
+/// token like any other. Forever is <b>realmless</b>: there is no realm index, a guild is
+/// addressed by its slug alone (<c>/data/wow/guild/{slug}</c>), and a character by
+/// name and surname (<c>/profile/wow/character/{name}-{surname}</c>, lowercase). Profiles
+/// carry <c>surname</c> and <c>ruleset</c> where Classic carries <c>realm</c>.
+/// </summary>
+public class BlizzardForeverOptions
+{
+    /// <summary>Characters and guilds. Note the guild routes sit under <c>/data/</c>
+    /// but still take the <i>profile</i> namespace, as on every other flavour.</summary>
+    public string Namespace { get; set; } = "profile-forever-us";
+
+    /// <summary>Game data: items, classes, races. Blizzard versions it behind the
+    /// scenes (links come back as <c>static-1.60.1_…-forever-us</c>); ask for the short
+    /// name, which follows the current build.</summary>
+    public string StaticNamespace { get; set; } = "static-forever-us";
+
+    public string GuildSlug { get; set; } = "wooback";
+
+    public string GuildRosterUrl(string apiHost, string locale) =>
+        $"{apiHost.TrimEnd('/')}/data/wow/guild/{GuildSlug}/roster?namespace={Namespace}&locale={locale}";
 }

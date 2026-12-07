@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<Photo> Photos => Set<Photo>();
     public DbSet<PhotoImage> PhotoImages => Set<PhotoImage>();
     public DbSet<PhotoRejection> PhotoRejections => Set<PhotoRejection>();
+    public DbSet<ForeverCharacter> ForeverCharacters => Set<ForeverCharacter>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -41,6 +42,19 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.Uid).IsUnique();
             e.Property(x => x.Choices).HasColumnType("jsonb");
             e.Property(x => x.Text).HasColumnType("jsonb");
+        });
+
+        b.Entity<ForeverCharacter>(e =>
+        {
+            e.HasKey(x => x.Slug);
+            e.Property(x => x.Slug).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(32);
+            e.Property(x => x.Surname).HasMaxLength(32);
+            e.Property(x => x.OwnerUid).HasMaxLength(32);
+            e.Property(x => x.Team).HasMaxLength(16);
+            e.Property(x => x.Role).HasMaxLength(8);
+            // "My characters" on the roster page.
+            e.HasIndex(x => x.OwnerUid);
         });
 
         b.Entity<Photo>(e =>

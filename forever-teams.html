@@ -1,0 +1,367 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Officer gate, as on launch-responses.html. Hiding the page is only cosmetic: GET /api/forever/teams
+   and PUT /api/forever/characters/{slug} are officer-gated on the API regardless. A member who
+   lands here is sent to the roster instead. */
+(function(){
+  function payload(tok){
+    if(!tok) return null;
+    try{
+      var p = tok.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+      while(p.length % 4) p += '=';
+      return JSON.parse(atob(p));
+    }catch(e){ return null; }
+  }
+  var tok = null;
+  try{ tok = localStorage.getItem('vashj_session'); }catch(e){}
+  var p = payload(tok);
+  if(!p || !p.exp || p.exp <= Math.floor(Date.now()/1000)){
+    try{ localStorage.removeItem('vashj_session'); }catch(e){}
+    location.replace('index.html');
+  }else if(!p.officer){
+    location.replace('forever-roster.html');
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Iron &amp; Storm teams — wooback</title>
+<style>
+  .ft-wrap{max-width:1500px;}
+  .ft-board{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(4,minmax(0,1fr));gap:12px;align-items:start;}
+  @media (max-width:1100px){ .ft-board{grid-template-columns:repeat(2,minmax(0,1fr));} .ft-col.pool{grid-column:1 / -1;} }
+  @media (max-width:600px){ .ft-board{grid-template-columns:1fr;} }
+  .ft-col{
+    background:var(--panel);border:1px solid var(--panel-line);border-radius:10px;
+    padding:12px 10px 10px;min-height:160px;display:flex;flex-direction:column;
+  }
+  .ft-col.drop{border-color:var(--accent);background:rgba(var(--accent-rgb),.06);}
+  .ft-col.team-iron{border-top:3px solid #b5bcc4;}
+  .ft-col.team-storm{border-top:3px solid #5aa9e6;}
+  .ft-col.bench{opacity:.95;}
+  .ft-col h2{font-family:'Cinzel',serif;font-size:15px;color:var(--heading);margin:0 0 2px;display:flex;justify-content:space-between;align-items:baseline;gap:6px;}
+  .ft-col h2 .n{font-family:'Inter',sans-serif;font-size:12px;color:var(--accent);font-weight:700;}
+  .ft-tally{font-size:11.5px;color:var(--text-dim);margin:0 0 10px;display:flex;flex-wrap:wrap;gap:4px 10px;}
+  .ft-tally b{color:var(--text);}
+  .ft-pool-tools{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;}
+  .ft-pool-tools .launch-filters{margin:0;}
+  .ft-search{
+    background:var(--well);border:1px solid var(--panel-line);border-radius:999px;color:var(--text);
+    padding:5px 12px;font-size:12px;font-family:'Inter',sans-serif;width:100%;
+  }
+  .ft-list{display:flex;flex-direction:column;gap:6px;flex:1;max-height:70vh;overflow-y:auto;}
+  .ft-empty{font-size:12px;color:var(--text-dim);padding:10px 4px;text-align:center;border:1px dashed var(--panel-line);border-radius:8px;}
+  .ft-card{
+    background:var(--chip-bg);border:1px solid var(--panel-line);border-left:3px solid var(--cls,var(--panel-line));
+    border-radius:8px;padding:7px 9px;font-size:12px;cursor:grab;
+  }
+  .ft-card.saving{opacity:.6;}
+  .ft-card.dragging{opacity:.35;}
+  .ft-card.gone{border-style:dashed;}
+  .ft-head{display:flex;justify-content:space-between;gap:6px;align-items:baseline;}
+  .ft-name{font-weight:700;color:var(--cls,var(--text));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ft-name span{font-weight:400;opacity:.8;}
+  .ft-lvl{color:var(--text-dim);font-size:11px;white-space:nowrap;}
+  .ft-who{color:var(--text-dim);margin-top:3px;overflow-wrap:anywhere;}
+  .ft-who b{color:var(--text);font-weight:600;}
+  .ft-want{color:var(--accent);}
+  .ft-want.other{color:var(--amber);}
+  .ft-controls{display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap;}
+  .ft-controls select,.ft-link-input{
+    background:var(--well);border:1px solid var(--panel-line);border-radius:6px;color:var(--text);
+    font-size:11.5px;font-family:'Inter',sans-serif;padding:3px 5px;
+  }
+  .ft-link-btn{background:none;border:none;color:var(--accent);font-size:11.5px;cursor:pointer;padding:0;font-family:'Inter',sans-serif;}
+  .ft-link-btn:hover{text-decoration:underline;}
+  .ft-link-input{width:100%;margin-top:6px;}
+</style>
+
+<div class="app">
+  <div class="wrap ft-wrap stats-wrap">
+    <div class="authbar">
+      <span class="authbar-left">
+        <div class="nav">
+          <button class="hamburger" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="navDrawer">
+            <span></span><span></span><span></span>
+          </button>
+          <nav class="nav-drawer" id="navDrawer" data-nav="forever"></nav>
+        </div>
+        <a href="forever-home.html"><img src="logo.png" alt="WoW Forever home" width="36" height="36" style="display:block"></a>
+        <span class="eyebrow">Raid teams · officers only</span>
+      </span>
+      <span class="authbar-right">
+        <span id="authWho" class="auth-who"></span>
+        <a class="btn-ghost" href="forever-roster.html">The roster</a>
+        <button class="btn-ghost" id="refreshBtn">Refresh from Blizzard</button>
+        <button class="btn-ghost" onclick="logout()">Sign out</button>
+      </span>
+    </div>
+
+    <h1>Iron &amp; Storm</h1>
+    <p class="subtitle">Put each Forever character on a raid team: <b>Iron</b>, the sweaty parsing group, or <b>Storm</b>, the semi-hardcore one, each with its own bench. Drag a card or use its menus; every change saves straight away. A linked character shows its player's launch poll answers. Only officers can see this page or these teams.</p>
+
+    <p id="status" class="apply-status"></p>
+
+    <div class="ft-board" id="board" hidden></div>
+  </div>
+</div>
+<datalist id="peopleList"></datalist>
+
+<script src="menu.js"></script>
+<script src="launch-questions.js"></script>
+<script>
+// API_BASE, sessionToken and logout come from menu.js; the class colours from its RH module;
+// LAUNCH_ROLES and LAUNCH_CLASSES from launch-questions.js, so the poll's labels can't drift.
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function api(path, opts){
+  const res = await fetch(API_BASE + path, Object.assign({
+    headers: { 'Authorization': 'Bearer ' + sessionToken(), 'Content-Type': 'application/json' }
+  }, opts));
+  if(res.status === 401){ setStatus('Session expired — signing out…', 'err'); setTimeout(logout, 1200); throw new Error('401'); }
+  return res;
+}
+
+function setStatus(msg, kind){
+  const el = document.getElementById('status');
+  el.textContent = msg || '';
+  el.className = 'apply-status' + (kind ? ' ' + kind : '');
+}
+
+const CLASS_COLORS = (typeof RH !== 'undefined' && RH.CLASS_COLORS) || {};
+const CLASS_LABEL = c => c ? c[0].toUpperCase() + c.slice(1) : '';
+const label = (list, id) => { const o = list.find(o => o[0] === id); return o ? o[1] : id; };
+
+// The columns, in board order. null is the pool of unassigned characters.
+const COLUMNS = [
+  { team:null,          title:'Unassigned', cls:'pool' },
+  { team:'iron',        title:'Iron',       cls:'team-iron' },
+  { team:'iron-bench',  title:'Iron bench', cls:'team-iron bench' },
+  { team:'storm',       title:'Storm',      cls:'team-storm' },
+  { team:'storm-bench', title:'Storm bench',cls:'team-storm bench' }
+];
+// The launch poll asked for a group by its old name; Iron is the sweaty one, Storm the semi.
+const POLL_TEAM = { sweaty:'iron', semi:'storm' };
+const ROLES = [['tank','Tank'], ['healer','Healer'], ['dps','DPS']];
+
+let characters = [];
+let people = {};          // uid → { uid, name, poll }
+let poolFilter = '60';    // '60' | 'all'
+let poolQuery = '';
+let linking = null;       // slug whose link input is open
+
+async function load(refresh){
+  setStatus(refresh ? 'Asking Blizzard for the latest roster…' : 'Loading…');
+  try{
+    const res = await api('/api/forever/teams' + (refresh ? '?refresh=1' : ''));
+    if(!res.ok){
+      let msg = 'Could not load the teams (HTTP ' + res.status + ').';
+      try{ msg = (await res.json()).detail || msg; }catch(e){}
+      setStatus(msg, 'err');
+      return;
+    }
+    const data = await res.json();
+    characters = data.characters || [];
+    people = {};
+    (data.people || []).forEach(p => { people[p.uid] = p; });
+    document.getElementById('peopleList').innerHTML = Object.values(people)
+      .map(p => '<option value="' + esc(p.name) + '"></option>').join('');
+    setStatus('');
+    render();
+  }catch(e){
+    if(String(e.message) !== '401') setStatus('Could not reach the guild tools.', 'err');
+  }
+}
+
+function inPool(c){
+  if(poolFilter === '60' && c.level !== 60) return false;
+  if(poolQuery){
+    const owner = c.ownerUid && people[c.ownerUid] ? people[c.ownerUid].name : '';
+    if(!(c.name + ' ' + c.surname + ' ' + owner).toLowerCase().includes(poolQuery)) return false;
+  }
+  return true;
+}
+
+function tally(list){
+  const n = r => list.filter(c => c.role === r).length;
+  const count = (k, one, many) => '<span><b>' + k + '</b> ' + (k === 1 ? one : many) + '</span>';
+  const unset = list.filter(c => !c.role).length;
+  return '<div class="ft-tally">' + count(n('tank'), 'tank', 'tanks') + count(n('healer'), 'healer', 'healers') +
+    count(n('dps'), 'DPS', 'DPS') + (unset ? count(unset, 'no role', 'no role') : '') + '</div>';
+}
+
+function card(c){
+  const color = CLASS_COLORS[c.class] || 'var(--text)';
+  const owner = c.ownerUid ? people[c.ownerUid] : null;
+  let who = '';
+  if(owner){
+    const p = owner.poll;
+    let poll = '';
+    if(p){
+      const bits = [];
+      if(p.spec) bits.push(label(LAUNCH_ROLES, p.spec) + (p.offspec && p.offspec !== 'none' ? ' / ' + label(LAUNCH_ROLES, p.offspec) : ''));
+      if(p.class && p.class !== c.class) bits.push('main ' + label(LAUNCH_CLASSES, p.class));
+      const want = POLL_TEAM[p.group];
+      if(want){
+        const other = c.team && c.team.split('-')[0] !== want;
+        bits.push('<span class="ft-want' + (other ? ' other' : '') + '">wants ' + (want === 'iron' ? 'Iron' : 'Storm') + '</span>');
+      }
+      poll = bits.length ? ' · ' + bits.map(b => b.startsWith('<') ? b : esc(b)).join(' · ') : '';
+    }else poll = ' · <span class="launch-dim">no poll answer</span>';
+    who = '<b>' + esc(owner.name) + '</b>' + poll + ' <button class="ft-link-btn" data-link="' + esc(c.slug) + '">change</button>';
+  }else if(c.ownerUid){
+    who = '<span class="launch-dim">Linked to an unknown member</span> <button class="ft-link-btn" data-link="' + esc(c.slug) + '">change</button>';
+  }else{
+    who = '<span class="launch-dim">Not linked</span> <button class="ft-link-btn" data-link="' + esc(c.slug) + '">link to a player</button>';
+  }
+  const lvl = c.onRoster
+    ? 'Level ' + c.level + (c.class ? ' ' + CLASS_LABEL(c.class) : '') + (c.rank != null ? ' · ' + foreverRank(c.rank) : '')
+    : 'Left the guild';
+  const teamSel = '<select data-team="' + esc(c.slug) + '" aria-label="Team">' +
+    COLUMNS.map(col => '<option value="' + (col.team || '') + '"' + ((c.team || null) === col.team ? ' selected' : '') + '>' +
+      esc(col.team ? col.title : 'Unassigned') + '</option>').join('') + '</select>';
+  const roleSel = '<select data-role="' + esc(c.slug) + '" aria-label="Role">' +
+    '<option value="">Role…</option>' +
+    ROLES.map(r => '<option value="' + r[0] + '"' + (c.role === r[0] ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select>';
+  const linkInput = linking === c.slug
+    ? '<input class="ft-link-input" list="peopleList" data-link-input="' + esc(c.slug) + '" placeholder="Type a player, Enter to save, blank to unlink" value="' + esc(owner ? owner.name : '') + '">'
+    : '';
+  return '<div class="ft-card' + (c.onRoster ? '' : ' gone') + '" draggable="true" data-slug="' + esc(c.slug) + '" style="--cls:' + color + '">' +
+    '<div class="ft-head"><span class="ft-name">' + esc(c.name) + ' <span>' + esc(c.surname) + '</span></span>' +
+    '<span class="ft-lvl">' + esc(lvl) + '</span></div>' +
+    '<div class="ft-who">' + who + '</div>' + linkInput +
+    '<div class="ft-controls">' + teamSel + roleSel + '</div></div>';
+}
+
+function render(){
+  const board = document.getElementById('board');
+  // Keep the pool's search box (and its focus) across re-renders.
+  const active = document.activeElement && document.activeElement.id === 'poolSearch';
+  board.innerHTML = COLUMNS.map(col => {
+    const all = characters.filter(c => (c.team || null) === col.team);
+    const list = (col.team ? all : all.filter(inPool))
+      .sort((a, b) => (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9) || (b.level || 0) - (a.level || 0) || a.name.localeCompare(b.name));
+    const tools = col.team ? '' :
+      '<div class="ft-pool-tools"><div class="launch-filters">' +
+        '<button class="launch-filter' + (poolFilter === '60' ? ' active' : '') + '" data-pool="60">Level 60 <b>' + all.filter(c => c.level === 60).length + '</b></button>' +
+        '<button class="launch-filter' + (poolFilter === 'all' ? ' active' : '') + '" data-pool="all">Everyone <b>' + all.length + '</b></button>' +
+      '</div><input id="poolSearch" class="ft-search" type="search" placeholder="Search name or player" value="' + esc(poolQuery) + '"></div>';
+    return '<section class="ft-col ' + col.cls + '" data-col="' + (col.team || '') + '">' +
+      '<h2>' + esc(col.title) + ' <span class="n">' + (col.team ? all.length : list.length) + '</span></h2>' +
+      (col.team ? tally(all) : '') + tools +
+      '<div class="ft-list">' + (list.map(card).join('') || '<div class="ft-empty">' + (col.team ? 'Drop characters here' : 'Nobody left to place') + '</div>') + '</div>' +
+      '</section>';
+  }).join('');
+  board.hidden = false;
+  if(active){
+    const s = document.getElementById('poolSearch');
+    s.focus();
+    s.setSelectionRange(s.value.length, s.value.length);
+  }
+  const li = document.querySelector('[data-link-input]');
+  if(li) li.focus();
+}
+const ROLE_ORDER = { tank:0, healer:1, dps:2 };
+
+// Save a character's team, role and owner together, optimistically; put it back if refused.
+async function save(slug, patch){
+  const c = characters.find(x => x.slug === slug);
+  if(!c) return;
+  const before = { team:c.team, role:c.role, ownerUid:c.ownerUid };
+  Object.assign(c, patch);
+  render();
+  const el = document.querySelector('.ft-card[data-slug="' + CSS.escape(slug) + '"]');
+  if(el) el.classList.add('saving');
+  try{
+    const res = await api('/api/forever/characters/' + encodeURIComponent(slug), {
+      method:'PUT', body: JSON.stringify({ team:c.team || null, role:c.role || null, ownerUid:c.ownerUid || null })
+    });
+    if(!res.ok){
+      let msg = 'Could not save ' + c.name + ' (HTTP ' + res.status + ').';
+      try{ msg = (await res.json()).detail || msg; }catch(e){}
+      Object.assign(c, before);
+      setStatus(msg, 'err');
+    }else setStatus('');
+  }catch(e){
+    Object.assign(c, before);
+    if(String(e.message) !== '401') setStatus('Could not reach the guild tools; that change was not saved.', 'err');
+  }
+  render();
+}
+
+const board = document.getElementById('board');
+
+board.addEventListener('change', e => {
+  const t = e.target;
+  if(t.dataset.team !== undefined) save(t.dataset.team, { team: t.value || null });
+  else if(t.dataset.role !== undefined) save(t.dataset.role, { role: t.value || null });
+});
+
+board.addEventListener('click', e => {
+  const p = e.target.closest('[data-pool]');
+  if(p){ poolFilter = p.dataset.pool; render(); return; }
+  const l = e.target.closest('[data-link]');
+  if(l){ linking = linking === l.dataset.link ? null : l.dataset.link; render(); }
+});
+
+board.addEventListener('input', e => {
+  if(e.target.id === 'poolSearch'){ poolQuery = e.target.value.trim().toLowerCase(); render(); }
+});
+
+// The link box takes a player's name from the datalist. Enter saves, Escape cancels, and a
+// blank box unlinks. Two people with the same name can't be told apart here; the first wins.
+board.addEventListener('keydown', e => {
+  const inp = e.target.closest('[data-link-input]');
+  if(!inp) return;
+  if(e.key === 'Escape'){ linking = null; render(); return; }
+  if(e.key !== 'Enter') return;
+  e.preventDefault();
+  const name = inp.value.trim().toLowerCase();
+  const slug = inp.dataset.linkInput;
+  linking = null;
+  if(!name){ save(slug, { ownerUid:null }); return; }
+  const match = Object.values(people).find(p => p.name.toLowerCase() === name);
+  if(!match){ setStatus('No player called "' + inp.value.trim() + '". Pick a name from the list.', 'err'); render(); return; }
+  save(slug, { ownerUid: match.uid });
+});
+
+// Drag and drop between columns.
+let dragSlug = null;
+board.addEventListener('dragstart', e => {
+  const c = e.target.closest('.ft-card');
+  if(!c) return;
+  dragSlug = c.dataset.slug;
+  c.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', dragSlug);
+});
+board.addEventListener('dragend', () => {
+  dragSlug = null;
+  document.querySelectorAll('.ft-col.drop').forEach(x => x.classList.remove('drop'));
+  document.querySelectorAll('.ft-card.dragging').forEach(x => x.classList.remove('dragging'));
+});
+board.addEventListener('dragover', e => {
+  const col = e.target.closest('.ft-col');
+  if(!col || !dragSlug) return;
+  e.preventDefault();
+  document.querySelectorAll('.ft-col.drop').forEach(x => { if(x !== col) x.classList.remove('drop'); });
+  col.classList.add('drop');
+});
+board.addEventListener('drop', e => {
+  const col = e.target.closest('.ft-col');
+  if(!col || !dragSlug) return;
+  e.preventDefault();
+  const team = col.dataset.col || null;
+  const c = characters.find(x => x.slug === dragSlug);
+  if(c && (c.team || null) !== team) save(dragSlug, { team });
+});
+
+document.getElementById('refreshBtn').addEventListener('click', () => load(true));
+
+load(false);
+</script>

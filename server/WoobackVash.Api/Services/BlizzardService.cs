@@ -326,6 +326,168 @@ public class BlizzardService
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
+    /* ── WoW: Forever ────────────────────────────────────────────────────────
+       Forever has its own namespaces (Blizzard:Forever) and no realms, so it gets its
+       own calls beside the TBC ones above rather than a realm slug swapped in config:
+       a guild is /data/wow/guild/{slug}, a character /profile/wow/character/{name}-{surname}.
+       Same token, same error handling, and the equipment response has Classic's shape,
+       so ParseEquipment serves both. Nothing here writes to the database. */
+
+    /// <summary>One character on the Forever guild roster. <paramref name="Slug"/> is
+    /// Blizzard's own <c>name-surname</c> key, the one the profile routes take.</summary>
+    public record ForeverRosterMember(
+        string Name, string Surname, string Slug, int Rank, int Level, int ClassId, int RaceId);
+
+    private readonly SemaphoreSlim _foreverGate = new(1, 1);
+    private List<ForeverRosterMember>? _foreverRoster;
+    private DateTimeOffset _foreverRosterAt;
+
+    private bool ForeverCacheFresh() =>
+        _foreverRoster is not null &&
+        (DateTimeOffset.UtcNow - _foreverRosterAt).TotalSeconds < _opt.CacheTtlSeconds;
+
+    /// <summary>The Forever character key: <c>name-surname</c>, lowercase, which is how
+    /// Blizzard slugs it (capitals, a space or a first name alone all 404).</summary>
+    public static string ForeverCharacterSlug(string name, string surname) =>
+        $"{name.Trim()}-{surname.Trim()}".ToLowerInvariant();
+
+    /// <summary>The Forever guild roster, cached like the TBC one (CacheTtlSeconds, a
+    /// stale copy served when Blizzard stalls or rate-limits). Returns (status, roster,
+    /// error) with the same conventions as <see cref="GetGuildRosterAsync"/>.</summary>
+    public async Task<(int Status, List<ForeverRosterMember>? Roster, string? Error)>
+        GetForeverGuildRosterAsync(bool forceRefresh = false)
+    {
+        if (!forceRefresh && ForeverCacheFresh()) return (200, _foreverRoster, null);
+
+        await _foreverGate.WaitAsync();
+        try
+        {
+            if (!forceRefresh && ForeverCacheFresh()) return (200, _foreverRoster, null);
+
+            var f = _opt.Forever;
+            var (status, json, error) = await GetJsonAsync(
+                f.GuildRosterUrl(_opt.ApiHost, _opt.Locale), "Forever roster",
+                $"Blizzard has no WoW: Forever guild \"{f.GuildSlug}\" in namespace {f.Namespace}.");
+
+            if (json is null)
+            {
+                // Stalled or rate-limited: an older roster beats a spinner.
+                if (status is 504 or 429 && _foreverRoster is not null) return (200, _foreverRoster, null);
+                return (status, null, error);
+            }
+
+            List<ForeverRosterMember> roster;
+            try { roster = ParseForeverRoster(json); }
+            catch (JsonException ex)
+            {
+                _log.LogWarning(ex, "Blizzard Forever roster parse failed");
+                return (502, null, "Unexpected Blizzard roster response.");
+            }
+
+            _foreverRoster = roster;
+            _foreverRosterAt = DateTimeOffset.UtcNow;
+            return (200, roster, null);
+        }
+        finally
+        {
+            _foreverGate.Release();
+        }
+    }
+
+    // members[] → { rank, character: { name, surname, slug, level,
+    // playable_class:{ id }, playable_race:{ id } } }. No realm on Forever.
+    private static List<ForeverRosterMember> ParseForeverRoster(string json)
+    {
+        var list = new List<ForeverRosterMember>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("members", out var members) ||
+            members.ValueKind != JsonValueKind.Array)
+            return list;
+
+        foreach (var m in members.EnumerateArray())
+        {
+            if (!m.TryGetProperty("character", out var ch) || ch.ValueKind != JsonValueKind.Object) continue;
+            var name = GetString(ch, "name");
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var surname = GetString(ch, "surname");
+            var slug = GetString(ch, "slug");
+            if (string.IsNullOrWhiteSpace(slug)) slug = ForeverCharacterSlug(name, surname);
+
+            list.Add(new ForeverRosterMember(
+                name, surname, slug,
+                GetInt(m, "rank"),
+                GetInt(ch, "level"),
+                ch.TryGetProperty("playable_class", out var cls) && cls.ValueKind == JsonValueKind.Object
+                    ? GetInt(cls, "id") : 0,
+                ch.TryGetProperty("playable_race", out var race) && race.ValueKind == JsonValueKind.Object
+                    ? GetInt(race, "id") : 0));
+        }
+        return list;
+    }
+
+    /// <summary>A Forever character's equipped gear, by its <c>name-surname</c> slug.
+    /// 404 covers three things Blizzard doesn't tell apart: no such character, one under
+    /// level 10 or not logged out since it was made, and a player who has switched off
+    /// Battle.net's "Community Sites and Apps" privacy setting (they still appear on the
+    /// guild roster). Not cached, like the TBC refresh.</summary>
+    public async Task<(int Status, PlayerGear? Gear, string? Error)> GetForeverCharacterEquipmentAsync(string slug)
+    {
+        slug = (slug ?? "").Trim().ToLowerInvariant();
+        var dash = slug.IndexOf('-');
+        if (dash <= 0 || dash == slug.Length - 1)
+            return (400, null, "A Forever character is looked up as name-surname.");
+
+        var url = $"{_opt.ApiHost.TrimEnd('/')}/profile/wow/character/{Uri.EscapeDataString(slug)}/equipment" +
+                  $"?namespace={_opt.Forever.Namespace}&locale={_opt.Locale}";
+
+        var (status, json, error) = await GetJsonAsync(url, "Forever equipment",
+            $"Blizzard has no WoW: Forever profile for \"{slug}\". It may be under level 10, not " +
+            "logged out since it was made, or hidden by the player's Battle.net privacy settings.");
+        if (json is null) return (status, null, error);
+
+        try { return (200, ParseEquipment(slug, json), null); }
+        catch (JsonException ex)
+        {
+            _log.LogWarning(ex, "Blizzard Forever equipment parse failed for {Slug}", slug);
+            return (502, null, "Unexpected Blizzard equipment response.");
+        }
+    }
+
+    /// <summary>One authenticated GET, mapped to the status/error pairs the endpoints
+    /// return: 501 no credentials, 504 stalled, 429 rate-limited, 404 with
+    /// <paramref name="notFound"/>, 502 for anything else. Json is null on failure.</summary>
+    private async Task<(int Status, string? Json, string? Error)> GetJsonAsync(
+        string url, string what, string notFound)
+    {
+        var token = await GetTokenAsync();
+        if (token is null)
+            return (501, null, "Blizzard API credentials are not set on the server yet.");
+
+        var http = _httpFactory.CreateClient();
+        http.Timeout = TimeSpan.FromSeconds(_opt.RequestTimeoutSeconds);
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        try
+        {
+            using var r = await http.SendAsync(req);
+            if (r.StatusCode == HttpStatusCode.NotFound) return (404, null, notFound);
+            if (r.StatusCode == (HttpStatusCode)429)
+                return (429, null, "Blizzard is rate-limiting the guild tools right now. Try again in a minute.");
+            if (r.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return (502, null, "Blizzard rejected the API credentials.");
+            if (!r.IsSuccessStatusCode)
+                return (502, null, "Blizzard API returned " + (int)r.StatusCode);
+            return (200, await r.Content.ReadAsStringAsync(), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _log.LogWarning(ex, "Blizzard {What} request failed/timed out", what);
+            return (504, null, "Blizzard is not responding right now. Try again in a minute.");
+        }
+    }
+
     private async Task<string?> GetTokenAsync()
     {
         var now = NowUnix();

@@ -514,12 +514,19 @@ const FOREVER_NAV_LINKS = [
   { href:'forever-home.html',      label:'Home' },
   { href:'launch.html',            label:'Launch poll' },
   { href:'launch-responses.html',  label:'Launch poll responses', officer:true },
+  { href:'forever-roster.html',    label:'Roster' },
+  { href:'forever-teams.html',     label:'Iron & Storm teams',    officer:true },
   { href:'apply.html',             label:'Apply to wooback' },
   { href:'applications.html',      label:'Applications',          officer:true },
   { href:'application-stats.html', label:'Application stats',     officer:true },
   { href:'photobook.html',         label:'Photobook' },
   { href:'legacy/home.html',       label:'Switch to TBC tools →' }
 ];
+
+/* The Forever guild's rank names. Blizzard's roster gives only the rank's number (0 is the
+   guild master); the names are set in game, so they live here and change with it. */
+const FOREVER_RANKS = ['Guild master', 'Officer', 'Member', 'Initiate'];
+function foreverRank(n){ return FOREVER_RANKS[n] || (n == null ? '' : 'Rank ' + n); }
 
 function renderNav(drawer){
   const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();

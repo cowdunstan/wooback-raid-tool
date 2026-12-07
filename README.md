@@ -301,8 +301,9 @@ session.
   that text exists nowhere else, since an enchant id is not a spell id — while
   **gems** arrive as bare item ids and are named by **Wowhead**, which also
   supplies every hover tooltip. `WOWHEAD_DOMAIN` in `menu.js` selects the
-  expansion (`classic`, `tbc`, …) and is the one line to change as the guild
-  progresses. Item names link to `item.html`, not out to Wowhead. A slot can list more than one item: `playerDetails` covers the whole
+  Wowhead database by where the page lives: `tbc` under `legacy/` (the expansion
+  the Anniversary realms are on, changed as they progress) and `forever` for the
+  WoW Forever pages at the root. Neither database has the other game's items. Item names link to `item.html`, not out to Wowhead. A slot can list more than one item: `playerDetails` covers the whole
   night, so a mid-raid swap shows up as "also worn".
 - **`item.html`** — the **item page**, open to any signed-in tier: which guild
   characters have the item equipped in their latest logged raid (a gem matches the

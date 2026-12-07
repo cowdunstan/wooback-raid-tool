@@ -100,9 +100,10 @@ change as cosmetic (and say so).
   marked `public: true` in `launch-questions.js`. The server's list is what actually reaches
   every member; the flag only documents it, and `launch.html`'s tabs read `class`, `spec`, `offspec`
   and `group` by name.
-- `WOWHEAD_DOMAIN` in `menu.js` and `LEVEL_CAP` in `groups.js` both track the current
-  expansion — flip them together when the guild moves on (item tooltips ↔ the max-level
-  filter on the 2-group page).
+- `WOWHEAD_DOMAIN` in `menu.js` picks Wowhead's database by where the page lives: `tbc`
+  under `legacy/`, `forever` at the root. Its `legacy/` value and `LEVEL_CAP` in `groups.js`
+  both track the TBC tools' expansion — flip them together when that moves on (item
+  tooltips ↔ the max-level filter on the 2-group page).
 - `PhotoPlaces` in `server/WoobackVash.Api/Services/PhotoPlaces.cs` is the photobook's place
   and boss list for **Forever** — a new expansion, not Classic, though it keeps most of Classic's
   world. It holds Classic's dungeons, cities and zones plus Forever's new ones and its launch

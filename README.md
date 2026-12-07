@@ -151,7 +151,15 @@ session.
   player. Blizzard sends ranks as numbers; `FOREVER_RANKS` in `menu.js` names them (Guild master,
   Officer, Member, Initiate) and needs changing if the ranks are renamed in game. The list is filtered by level 60 (the default), everyone, your own, or class, and searchable by
   name or player. Clicking a row opens the character's live gear underneath, with Wowhead
-  tooltips. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
+  tooltips. For **officers**, ticking up to four characters opens **Compare gear** above the table: their gear
+  slot by slot in columns, a slot where everyone wears the same item with the same enchant
+  dimmed (or hidden with *Only differences*), and an *Overall* line counting epic, rare and
+  uncommon pieces and enchanted slots, since Blizzard gives Forever items no item level. The
+  ticked characters live in the URL (`#compare=slug,slug`), so a comparison can be shared
+  as a link. It reads the same equipment route as the gear row, so there is nothing new on
+  the API. Officers only, and cosmetically so: the tick boxes and panel are hidden from members
+  and a `#compare` link does nothing for them, but a member can still open each character's
+  gear one row at a time, so there is nothing for the API to refuse. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
   a character someone else has claimed is an officer's to change. Officers also get
   **Refresh from Blizzard**, which skips the roster cache. Teams aren't shown here.
 - **`forever-teams.html`** *(root, officers only)* — assigning Forever characters to the two

@@ -1,0 +1,532 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Officer gate, as on forever-teams.html. Hiding the page is only cosmetic: the teams it reads
+   (GET /api/forever/teams) are officer-gated on the API regardless, and the Raid-Helper proxy
+   wants a session. A member who lands here is sent to the roster instead. */
+(function(){
+  function payload(tok){
+    if(!tok) return null;
+    try{
+      var p = tok.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+      while(p.length % 4) p += '=';
+      return JSON.parse(atob(p));
+    }catch(e){ return null; }
+  }
+  var tok = null;
+  try{ tok = localStorage.getItem('vashj_session'); }catch(e){}
+  var p = payload(tok);
+  if(!p || !p.exp || p.exp <= Math.floor(Date.now()/1000)){
+    try{ localStorage.removeItem('vashj_session'); }catch(e){}
+    location.replace('index.html');
+  }else if(!p.officer){
+    location.replace('forever-roster.html');
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Split roster — wooback</title>
+<style>
+  .sp-pick{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;}
+  .sp-pick .launch-filters{margin:0;}
+  .sp-event-meta{font-size:11.5px;color:var(--text-dim);margin-top:8px;min-height:15px;}
+  .sp-event-meta b{color:var(--text);}
+  .sp-team{font-size:9px;font-weight:700;letter-spacing:.5px;border-radius:3px;padding:1px 5px;text-transform:uppercase;margin-left:6px;}
+  .stag.iron,.sp-team.iron{background:rgba(181,188,196,.22);color:#d4d9de;}
+  .stag.storm,.sp-team.storm{background:rgba(90,169,230,.2);color:#8cc4f0;}
+  .stag.iron-bench,.stag.storm-bench{background:rgba(168,168,178,.22);color:var(--text-dim);}
+  .group-col.g1{border-top:3px solid var(--accent);}
+  .group-col.g2{border-top:3px solid #a875e8;}
+  .sp-diff{color:var(--amber);}
+  .group-list .chip.drop-on{outline:2px solid var(--accent);outline-offset:1px;}
+  .group-list.drop,.roster-pool.drop{border-color:var(--accent);background:rgba(var(--accent-rgb),.06);}
+</style>
+
+<div class="app">
+  <div class="wrap">
+    <div class="authbar">
+      <span class="authbar-left">
+        <div class="nav">
+          <button class="hamburger" id="navToggle" aria-label="Menu" aria-expanded="false" aria-controls="navDrawer">
+            <span></span><span></span><span></span>
+          </button>
+          <nav class="nav-drawer" id="navDrawer" data-nav="forever"></nav>
+        </div>
+        <a href="forever-home.html"><img src="logo.png" alt="WoW Forever home" width="36" height="36" style="display:block"></a>
+        <span class="eyebrow">Split roster · officers only</span>
+      </span>
+      <span class="authbar-right">
+        <span id="authWho" class="auth-who"></span>
+        <a class="btn-ghost" href="forever-teams.html">Iron &amp; Storm teams</a>
+        <button class="btn-ghost" onclick="logout()">Sign out</button>
+      </span>
+    </div>
+
+    <h1>Split roster</h1>
+    <p class="subtitle">Divide a 20-man signup into two even 10-mans. The page opens on the nearest upcoming <b>Iron</b> or <b>Storm</b> signup; switch team or pick any upcoming signup below. <b>Auto-split</b> deals tanks, healers, melee and ranged evenly between the groups, keeping classes apart where it can. Then drag to adjust: drop a name onto another to swap them, or double-click a name to send it back to the pool.</p>
+
+    <div class="roster-panel">
+      <div class="sp-pick">
+        <div class="field">
+          <label>Team</label>
+          <div class="launch-filters" id="teamFilters">
+            <button class="launch-filter" data-team="iron">Iron</button>
+            <button class="launch-filter" data-team="storm">Storm</button>
+            <button class="launch-filter" data-team="">Any signup</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Signup</label>
+          <select id="eventPick" class="picker"></select>
+        </div>
+      </div>
+      <div class="sp-event-meta" id="eventMeta"></div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn-primary" id="autoBtn">Auto-split</button>
+      <button class="btn-ghost" id="clearBtn">Clear groups</button>
+      <div class="spacer"></div>
+      <button class="btn-ghost" id="copyBtn">Copy groups</button>
+      <button class="btn-ghost" id="reloadBtn">Reload signups</button>
+    </div>
+    <p id="status" class="apply-status"></p>
+
+    <div class="roster-panel">
+      <div id="reserveWrap" hidden style="margin-bottom:12px;">
+        <div class="reserve-hint">Tentative / Bench — drag them in to fill a gap</div>
+        <div class="roster-pool" id="reservePool" data-drop="0"></div>
+      </div>
+      <div class="reserve-hint" style="color:var(--text-dim);">Pool</div>
+      <div class="roster-pool" id="pool" data-drop="0"></div>
+    </div>
+
+    <div class="group-grid">
+      <div class="group-col g1">
+        <div class="group-head"><span>Group 1</span><span id="count1">0/10</span></div>
+        <div class="group-tally" id="tally1"></div>
+        <div class="roster-pool group-list" id="list1" data-drop="1"></div>
+      </div>
+      <div class="group-col g2">
+        <div class="group-head"><span>Group 2</span><span id="count2">0/10</span></div>
+        <div class="group-tally" id="tally2"></div>
+        <div class="roster-pool group-list" id="list2" data-drop="2"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="menu.js"></script>
+<script>
+/* ───────────────────────── Split roster ─────────────────────────
+   One Raid-Helper signup for an Iron or Storm raid, dealt into two 10-man groups.
+   Raid-Helper comes through the same proxy and RH module (menu.js) the TBC groups page
+   uses. A signup is matched to its Forever character by the Discord id that made it
+   (ForeverCharacters.ownerUid) and failing that by name, so the role an officer set on
+   the teams page wins over the role the raider signed up under.
+
+   Which raid an event belongs to is read off its title, description and channel: the
+   word "iron" or "storm" in it. Nothing in Raid-Helper says so otherwise. */
+
+const GROUP_SIZE = 10;
+const STORE_PREFIX = 'forever_split:';
+// A raid that started up to this long ago still counts as the upcoming one: it's the
+// signup an officer is splitting on the night.
+const STARTED_GRACE = 3 * 3600;
+const BUCKETS = [['tank','Tanks'], ['healer','Healers'], ['melee','Melee'], ['ranged','Ranged']];
+
+let events = [];          // Raid-Helper events, soonest first
+let team = 'iron';        // 'iron' | 'storm' | '' (any)
+let eventId = '';
+let loadedId = '';        // the event whose signups are on the board ('' while loading)
+let eventInfo = null;     // { title, when, team }
+let pool = [];            // every chip from the loaded signup
+let groups = { 1: [], 2: [] };
+let forever = null;       // { characters, byUid, byName } from /api/forever/teams, or null
+
+function setStatus(msg, kind){
+  const el = document.getElementById('status');
+  el.textContent = msg || '';
+  el.className = 'apply-status' + (kind ? ' ' + kind : '');
+}
+
+function startOf(ev){ return Number(ev.startTime || ev.startTimestamp || 0); }
+
+// 'iron', 'storm', or '' when an event names neither (or, ambiguously, both).
+function teamOf(ev){
+  const text = [ev.title, ev.description, ev.channelName, ev.displayTitle].filter(Boolean).join(' ');
+  const iron = /\biron\b/i.test(text), storm = /\bstorm\b/i.test(text);
+  return iron === storm ? '' : iron ? 'iron' : 'storm';
+}
+const TEAM_LABEL = { iron:'Iron', storm:'Storm' };
+
+function isUpcoming(ev){ return startOf(ev) >= Date.now() / 1000 - STARTED_GRACE; }
+
+// The nearest upcoming signup for a team ('' = any team), or null.
+function closestFor(t){
+  return events.find(ev => isUpcoming(ev) && (!t || ev._team === t)) || null;
+}
+
+/* ───────────────────────── Loading ───────────────────────── */
+
+async function loadEvents(){
+  setStatus('Loading Raid-Helper signups…');
+  try{
+    const list = await RH.listEvents();
+    events = list.slice().sort((a, b) => startOf(a) - startOf(b));
+    events.forEach(ev => { ev._team = teamOf(ev); ev._id = String(ev.id || ev.eventId || ''); });
+  }catch(err){
+    reportError(err);
+    return;
+  }
+  if(!events.length){ setStatus('There are no recent or upcoming Raid-Helper signups.', 'err'); return; }
+
+  // Open on whichever team raids next, unless the URL names an event or a team.
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const fromHash = hash.get('event') && events.find(ev => ev._id === hash.get('event'));
+  if(fromHash){
+    team = fromHash._team;
+    pickEvent(fromHash._id);
+    return;
+  }
+  if(hash.has('team')) team = hash.get('team') === 'storm' ? 'storm' : hash.get('team') === 'iron' ? 'iron' : '';
+  else {
+    const next = events.find(ev => isUpcoming(ev) && ev._team);   // events run soonest first
+    team = next ? next._team : '';
+  }
+  selectTeam(team);
+}
+
+// Every team change picks that team's nearest upcoming signup.
+function selectTeam(t){
+  team = t;
+  const ev = closestFor(t);
+  renderPicker();
+  if(ev) pickEvent(ev._id);
+  else {
+    eventId = loadedId = '';
+    eventInfo = null;
+    pool = []; groups = { 1: [], 2: [] };
+    renderAll();
+    document.getElementById('eventMeta').textContent = '';
+    setStatus(t ? 'No upcoming ' + TEAM_LABEL[t] + ' signup. An event counts as ' + TEAM_LABEL[t] +
+      ' when its title, description or channel says "' + t + '". Pick any signup with "Any signup".' : 'No upcoming signups.', 'err');
+  }
+}
+
+function eventLabel(ev){
+  const when = RH.fmtEventDate(ev);
+  return (when ? when + ' — ' : '') + String(ev.title || 'Untitled event') + (ev._team ? ' [' + TEAM_LABEL[ev._team] + ']' : '');
+}
+
+// The dropdown: the chosen team's upcoming signups first, then everything else upcoming,
+// then recent ones, so a raid that already ran can still be looked back at.
+function renderPicker(){
+  document.querySelectorAll('#teamFilters [data-team]').forEach(b => b.classList.toggle('active', b.dataset.team === team));
+  const upcoming = events.filter(isUpcoming);
+  const mine = upcoming.filter(ev => !team || ev._team === team);
+  const others = upcoming.filter(ev => team && ev._team !== team);
+  const past = events.filter(ev => !isUpcoming(ev)).reverse();
+  const opt = ev => '<option value="' + whEsc(ev._id) + '"' + (ev._id === eventId ? ' selected' : '') + '>' + whEsc(eventLabel(ev)) + '</option>';
+  const group = (label, list) => list.length ? '<optgroup label="' + whEsc(label) + '">' + list.map(opt).join('') + '</optgroup>' : '';
+  document.getElementById('eventPick').innerHTML =
+    (mine.length ? '' : '<option value="">No upcoming ' + (team ? TEAM_LABEL[team] + ' ' : '') + 'signup</option>') +
+    group(team ? 'Upcoming ' + TEAM_LABEL[team] : 'Upcoming', mine) +
+    group('Other upcoming signups', others) +
+    group('Recent', past);
+}
+
+async function pickEvent(id){
+  eventId = id;
+  renderPicker();
+  history.replaceState(null, '', location.pathname + location.search + '#event=' + encodeURIComponent(id));
+  await loadSignups();
+}
+
+async function loadSignups(){
+  if(!eventId) return;
+  // Empty the board while it loads, so nothing done to the last signup's groups is saved
+  // under this one; and drop the answer if another signup was picked meanwhile.
+  const want = eventId;
+  loadedId = '';
+  pool = []; groups = { 1: [], 2: [] };
+  renderAll();
+  setStatus('Loading the signup…');
+  let ev;
+  try{
+    const [e] = await Promise.all([RH.fetchEvent(want), forever ? null : loadForever()]);
+    ev = e;
+  }catch(err){
+    if(want === eventId) reportError(err);
+    return;
+  }
+  if(want !== eventId) return;
+  loadedId = want;
+  const listed = events.find(x => x._id === eventId) || {};
+  eventInfo = { title: ev.title || listed.title || 'Untitled event', when: RH.fmtEventDate(listed.startTime ? listed : ev), team: listed._team || teamOf(ev) };
+
+  let n = 0;
+  const signups = RH.mapSignups(ev.signUps || ev.signups || [], () => 's' + (n++));
+  pool = signups.map(toChip);
+
+  // Put back this event's split, if one was saved; otherwise deal it fresh.
+  groups = { 1: [], 2: [] };
+  const saved = readSaved();
+  if(saved){
+    [1, 2].forEach(g => (saved[g] || []).forEach(key => {
+      const c = pool.find(x => x.key === key);
+      if(c && !groupOf(c.id) && groups[g].length < GROUP_SIZE) groups[g].push(c.id);
+    }));
+  }
+  const active = pool.filter(c => c.status === 'active').length;
+  renderMeta(active);
+  if(!saved) autoSplit(true);
+  else { renderAll(); setStatus('Restored the split you last made for this signup.'); }
+}
+
+// The Forever characters and their teams and roles. Officer-only on the API; without it the
+// page still works, off Raid-Helper's roles alone.
+async function loadForever(){
+  try{
+    const res = await fetch(API_BASE + '/api/forever/teams', { headers: RH.headers() });
+    if(!res.ok) return;
+    const data = await res.json();
+    const byUid = new Map(), byName = new Map();
+    (data.characters || []).forEach(c => {
+      if(c.ownerUid){ if(!byUid.has(c.ownerUid)) byUid.set(c.ownerUid, []); byUid.get(c.ownerUid).push(c); }
+      byName.set(String(c.name || '').toLowerCase(), c);
+    });
+    forever = { byUid, byName };
+  }catch(e){ /* Raid-Helper's roles will do. */ }
+}
+
+// The Forever character a signup is for: one the signer owns, preferring the one whose name
+// they signed up with, then one on this raid's team; else a roster character of that name.
+function foreverCharFor(s){
+  if(!forever) return null;
+  const owned = (s.userId && forever.byUid.get(s.userId)) || [];
+  const name = s.name.toLowerCase();
+  return owned.find(c => String(c.name || '').toLowerCase() === name)
+      || owned.find(c => c.team && eventTeam() && c.team.split('-')[0] === eventTeam())
+      || (owned.length === 1 ? owned[0] : null)
+      || forever.byName.get(name) || null;
+}
+function eventTeam(){ return eventInfo ? eventInfo.team : team; }
+
+// A signup as a chip, with the role bucket the split balances on. The officer's role on the
+// teams page decides tank and healer; a DPS splits into melee or ranged by what the raider
+// signed up as, else by spec and class.
+function toChip(s){
+  const fc = foreverCharFor(s);
+  const cls = s.cls || (fc && RH.CLASS_COLORS[fc.class] ? fc.class : '');
+  let bucket = '';
+  if(fc && (fc.role === 'tank' || fc.role === 'healer')) bucket = fc.role;
+  else if(s.pickedRole && !(fc && fc.role === 'dps' && (s.pickedRole === 'tank' || s.pickedRole === 'healer'))) bucket = s.pickedRole;
+  else {
+    const m = { cls, spec: s.spec, role: fc && fc.role === 'dps' ? 'dps' : '' };
+    bucket = RH.isTank(m) ? 'tank' : RH.isHealer(m) ? 'healer' : RH.isRanged(m) ? 'ranged' : cls ? 'melee' : '';
+  }
+  // Flag a raider who isn't on this raid's team on the teams page.
+  let tag = '';
+  if(fc && fc.team && eventTeam() && fc.team !== eventTeam()) tag = fc.team.replace('-', ' ');
+  return Object.assign({}, s, { cls, key: s.name.toLowerCase(), bucket, tag, role: cls || bucket });
+}
+
+function renderMeta(active){
+  const t = eventInfo.team;
+  document.getElementById('eventMeta').innerHTML =
+    '<b>' + whEsc(eventInfo.title) + '</b>' + (t ? '<span class="sp-team ' + t + '">' + TEAM_LABEL[t] + '</span>' : '') +
+    (eventInfo.when ? ' · ' + whEsc(eventInfo.when) : '') +
+    ' · ' + active + ' signed up' + (pool.length > active ? ', ' + (pool.length - active) + ' tentative or bench' : '') +
+    (forever ? '' : ' · <span class="sp-diff">roles from Raid-Helper only (the teams could not be read)</span>');
+}
+
+function reportError(err){
+  if(err.status === 401){ setStatus('Session expired — signing out…', 'err'); setTimeout(logout, 1200); return; }
+  if(err.status === 404){ setStatus('That signup is gone — it may have been deleted.', 'err'); return; }
+  if(err.status === 403){ setStatus('The Raid-Helper token isn’t set on the server.', 'err'); return; }
+  setStatus(err.message || 'Could not reach Raid-Helper.', 'err');
+}
+
+/* ───────────────────────── Splitting ───────────────────────── */
+
+function chipById(id){ return pool.find(c => c.id === id); }
+function groupOf(id){ return groups[1].includes(id) ? 1 : groups[2].includes(id) ? 2 : 0; }
+function removeFromGroups(id){ [1, 2].forEach(g => { groups[g] = groups[g].filter(x => x !== id); }); }
+
+/* Deal every firm signup, role by role: each goes to the group with fewer of that role, then
+   the one with fewer of that class, then the smaller one. Tanks and healers go first, so if
+   more than 20 signed up it's DPS that wait in the pool. Tentative and bench stay out. */
+function autoSplit(fresh){
+  groups = { 1: [], 2: [] };
+  const count = (g, f) => groups[g].map(chipById).filter(f).length;
+  const order = ['tank', 'healer', 'melee', 'ranged', ''];
+  const firm = pool.filter(c => c.status === 'active')
+    .sort((a, b) => order.indexOf(a.bucket) - order.indexOf(b.bucket) || a.cls.localeCompare(b.cls));
+  let left = 0;
+  firm.forEach(c => {
+    const open = [1, 2].filter(g => groups[g].length < GROUP_SIZE);
+    if(!open.length){ left++; return; }
+    open.sort((a, b) =>
+      count(a, x => x.bucket === c.bucket) - count(b, x => x.bucket === c.bucket) ||
+      count(a, x => c.cls && x.cls === c.cls) - count(b, x => c.cls && x.cls === c.cls) ||
+      groups[a].length - groups[b].length);
+    groups[open[0]].push(c.id);
+  });
+  save();
+  renderAll();
+  const placed = groups[1].length + groups[2].length;
+  setStatus((fresh ? 'Split ' : 'Re-split ') + placed + ' raider' + (placed === 1 ? '' : 's') + ' into two groups' +
+    (left ? '; ' + left + ' more signed up than fit, and wait in the pool.' : '.'));
+}
+
+function place(id, g){
+  const c = chipById(id);
+  if(!c) return;
+  if(groupOf(id) === g) return;
+  if(groups[g].length >= GROUP_SIZE){ setStatus('Group ' + g + ' is full. Drop onto a name to swap instead.', 'err'); return; }
+  removeFromGroups(id);
+  groups[g].push(id);
+  setStatus(c.name + ' → Group ' + g + '.');
+  save(); renderAll();
+}
+
+function toPool(id){
+  const c = chipById(id);
+  if(!c || !groupOf(id)) return;
+  removeFromGroups(id);
+  setStatus(c.name + ' → back to the pool.');
+  save(); renderAll();
+}
+
+// Trade two places. A pool chip dropped onto a group member takes their slot.
+function swap(a, b){
+  if(a === b) return;
+  const ga = groupOf(a), gb = groupOf(b);
+  if(!ga && !gb) return;
+  const ia = ga ? groups[ga].indexOf(a) : -1, ib = gb ? groups[gb].indexOf(b) : -1;
+  if(ga) groups[ga][ia] = b;
+  if(gb) groups[gb][ib] = a;
+  setStatus('Swapped ' + chipById(a).name + ' and ' + chipById(b).name + '.');
+  save(); renderAll();
+}
+
+function save(){
+  if(!loadedId || loadedId !== eventId) return;
+  const keys = g => groups[g].map(id => chipById(id).key);
+  try{ localStorage.setItem(STORE_PREFIX + eventId, JSON.stringify({ 1: keys(1), 2: keys(2), at: Date.now() })); }catch(e){}
+}
+function readSaved(){
+  try{ return JSON.parse(localStorage.getItem(STORE_PREFIX + eventId) || 'null'); }catch(e){ return null; }
+}
+
+/* ───────────────────────── Rendering ───────────────────────── */
+
+function chip(c){ return RH.chipHTML(c); }
+function sortChips(ids){
+  const order = ['tank', 'healer', 'melee', 'ranged', ''];
+  return ids.map(chipById).filter(Boolean)
+    .sort((a, b) => order.indexOf(a.bucket) - order.indexOf(b.bucket) || a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name));
+}
+
+function tallyHTML(g){
+  const list = groups[g].map(chipById);
+  const other = 3 - g;
+  const otherList = groups[other].map(chipById);
+  const roles = BUCKETS.map(([k, label]) => {
+    const n = list.filter(c => c.bucket === k).length;
+    const diff = n !== otherList.filter(c => c.bucket === k).length;
+    return '<span' + (diff ? ' class="sp-diff"' : '') + '>' + label + ' <b>' + n + '</b></span>';
+  }).join('');
+  const unknown = list.filter(c => !c.bucket).length;
+  const classes = {};
+  list.forEach(c => { if(c.cls) classes[c.cls] = (classes[c.cls] || 0) + 1; });
+  const clsLine = Object.keys(classes).sort().map(k =>
+    '<span style="color:' + RH.CLASS_COLORS[k] + '">' + k + ' <b>' + classes[k] + '</b></span>').join('');
+  return '<div class="tally-line">' + roles + (unknown ? '<span>No role <b>' + unknown + '</b></span>' : '') + '</div>' +
+    (clsLine ? '<div class="tally-line">' + clsLine + '</div>' : '');
+}
+
+function renderAll(){
+  const placed = new Set([...groups[1], ...groups[2]]);
+  const free = pool.filter(c => !placed.has(c.id));
+  const firm = free.filter(c => c.status === 'active');
+  const reserve = free.filter(c => c.status !== 'active');
+  document.getElementById('pool').innerHTML = sortChips(firm.map(c => c.id)).map(chip).join('') ||
+    '<span class="pool-empty">' + (pool.length ? 'Everyone who signed up is in a group.' : 'No signups loaded.') + '</span>';
+  document.getElementById('reserveWrap').hidden = !reserve.length;
+  document.getElementById('reservePool').innerHTML = sortChips(reserve.map(c => c.id)).map(chip).join('');
+  [1, 2].forEach(g => {
+    document.getElementById('list' + g).innerHTML = sortChips(groups[g]).map(chip).join('') || '<span class="pool-empty">Drop raiders here</span>';
+    document.getElementById('count' + g).textContent = groups[g].length + '/' + GROUP_SIZE;
+    document.getElementById('tally' + g).innerHTML = tallyHTML(g);
+  });
+}
+
+function groupsText(){
+  const head = eventInfo ? eventInfo.title + (eventInfo.when ? ' — ' + eventInfo.when : '') + '\n' : '';
+  return head + [1, 2].map(g => 'Group ' + g + ': ' + sortChips(groups[g]).map(c => c.name).join(', ')).join('\n');
+}
+
+/* ───────────────────────── Wiring ───────────────────────── */
+
+document.getElementById('teamFilters').addEventListener('click', e => {
+  const b = e.target.closest('[data-team]');
+  if(b) selectTeam(b.dataset.team);
+});
+document.getElementById('eventPick').addEventListener('change', e => { if(e.target.value) pickEvent(e.target.value); });
+document.getElementById('autoBtn').addEventListener('click', () => { if(pool.length) autoSplit(false); });
+document.getElementById('clearBtn').addEventListener('click', () => {
+  groups = { 1: [], 2: [] }; save(); renderAll(); setStatus('Both groups emptied.');
+});
+document.getElementById('reloadBtn').addEventListener('click', () => loadSignups());
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  try{ await navigator.clipboard.writeText(groupsText()); setStatus('Copied both groups.'); }
+  catch(e){ setStatus('Could not copy — your browser blocked the clipboard.', 'err'); }
+});
+
+// Drag and drop. Onto a name in a group: swap. Onto a group: join it. Onto the pool: leave.
+let dragId = null;
+document.addEventListener('dragstart', e => {
+  const c = e.target.closest && e.target.closest('.chip');
+  if(!c) return;
+  dragId = c.dataset.id;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', dragId);
+});
+document.addEventListener('dragend', () => {
+  dragId = null;
+  document.querySelectorAll('.drop, .drop-on').forEach(x => x.classList.remove('drop', 'drop-on'));
+});
+document.addEventListener('dragover', e => {
+  const zone = dragId && e.target.closest && e.target.closest('[data-drop]');
+  document.querySelectorAll('.drop, .drop-on').forEach(x => x.classList.remove('drop', 'drop-on'));
+  if(!zone) return;
+  e.preventDefault();
+  const onChip = e.target.closest('.chip');
+  if(onChip && zone.dataset.drop !== '0' && onChip.dataset.id !== dragId) onChip.classList.add('drop-on');
+  else zone.classList.add('drop');
+});
+document.addEventListener('drop', e => {
+  const zone = dragId && e.target.closest && e.target.closest('[data-drop]');
+  if(!zone) return;
+  e.preventDefault();
+  const id = dragId;
+  const g = Number(zone.dataset.drop);
+  const onChip = e.target.closest('.chip');
+  if(!g) toPool(id);
+  else if(onChip && onChip.dataset.id !== id) swap(id, onChip.dataset.id);
+  else place(id, g);
+});
+document.addEventListener('dblclick', e => {
+  const c = e.target.closest && e.target.closest('.group-list .chip');
+  if(c) toPool(c.dataset.id);
+});
+
+renderAll();
+loadEvents();
+</script>

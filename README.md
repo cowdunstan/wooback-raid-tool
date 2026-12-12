@@ -31,6 +31,7 @@ under **`/legacy/`**.
 /photobook.html      any signed-in member — the guild photobook, moderated and AI-tagged
 /forever-roster.html any signed-in member — the WoW Forever guild roster, live from Blizzard
 /forever-teams.html  officers — assigning Forever characters to the Iron and Storm raid teams
+/forever-split.html  officers — one Iron or Storm Raid-Helper signup split into two 10-mans
 /styles.css /menu.js /app.js /groups.js /loot-prio.js /my-priority.js /loot-sheet.js
 /apply-questions.js  the application's question list, shared by apply, applications, application-stats
 /launch-questions.js the launch poll's question list, shared by launch + launch-responses
@@ -110,7 +111,7 @@ session.
   cards hidden from members). The old interest poll (`legacy/forever.html`) is no longer
   carded here; it is still in the `legacy/` nav. Every signed-in Forever page — this
   one, `launch.html`, `launch-responses.html`, `applications.html`,
-  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html` — carries the hamburger with `data-nav="forever"`, which
+  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html`, `forever-split.html` — carries the hamburger with `data-nav="forever"`, which
   makes `menu.js` render `FOREVER_NAV_LINKS` (the root pages, plus a link across to the
   TBC tools) instead of the `legacy/` `NAV_LINKS`. `apply.html` is public and has none.
 - **`launch.html`** *(root, any signed-in tier)* — the **WoW Forever launch poll**, for
@@ -175,6 +176,24 @@ session.
   wrong claim, from a list of every member and poll respondent. A character that has left
   the guild stays on its team, dashed, until an officer moves it. A member who opens the page
   is sent to the roster. The gate is cosmetic; the routes are `RequireOfficer`.
+- **`forever-split.html`** *(root, officers only)* — divides one 20-man Raid-Helper signup into
+  two even **10-mans**. It opens on the nearest upcoming **Iron** or **Storm** signup (one that
+  started up to three hours ago still counts); the team buttons jump to that team's nearest, and
+  the dropdown offers every upcoming signup, then recent ones. Raid-Helper has no notion of the
+  teams, so an event belongs to one when its title, description or channel contains the word
+  `iron` or `storm`; one naming neither shows only under **Any signup**. Each signup is matched to
+  a Forever character by the Discord id that made it (its owner) or else by name, and the role
+  an officer set on `forever-teams.html` decides tank and healer over the one signed up under;
+  DPS split melee/ranged from the signup, then spec and class. A raider who isn't on that raid's
+  team there is tagged with the team they are on. **Auto-split** deals firm signups role by role
+  to whichever group has fewer of that role, then of that class; tanks and healers go first, so
+  past 20 it's DPS left in the pool. Tentative and bench stay out until dragged in. Drag to move,
+  drop onto a name to swap, double-click to send back; a role that differs between the groups
+  shows amber. The split is kept per event in this browser's `localStorage`
+  (`forever_split:<eventId>`), nowhere on the server, and **Copy groups** puts both lists on the
+  clipboard. `#event=<id>` links a signup. Reads only: the Raid-Helper proxy and `GET
+  /api/forever/teams`, whose officer gate is the real one; without it the page falls back to
+  Raid-Helper's roles.
 - **`photobook.html`** *(root, any signed-in member)* — the guild photobook.
   **Upload a photo** opens a dialog for a screenshot or photo and an optional caption. Dropping
   or pasting (Ctrl+V) an image anywhere on the page opens it with that image already in; dragging

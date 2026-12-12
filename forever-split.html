@@ -67,7 +67,7 @@
     </div>
 
     <h1>Split roster</h1>
-    <p class="subtitle">Divide a 20-man signup into two even 10-mans. The page opens on the nearest upcoming <b>Iron</b> or <b>Storm</b> signup; switch team or pick any upcoming signup below. <b>Auto-split</b> deals tanks, healers, melee and ranged evenly between the groups, keeping classes apart where it can. Then drag to adjust: drop a name onto another to swap them, or double-click a name to send it back to the pool.</p>
+    <p class="subtitle">Divide a 20-man signup into two even 10-mans. The page opens on the nearest upcoming signup posted in the <b>Iron</b> or <b>Storm</b> Discord channel; switch team or pick any upcoming signup below. <b>Auto-split</b> deals tanks, healers, melee and ranged evenly between the groups, keeping classes apart where it can. Then drag to adjust: drop a name onto another to swap them, or double-click a name to send it back to the pool.</p>
 
     <div class="roster-panel">
       <div class="sp-pick">
@@ -129,8 +129,10 @@
    (ForeverCharacters.ownerUid) and failing that by name, so the role an officer set on
    the teams page wins over the role the raider signed up under.
 
-   Which raid an event belongs to is read off its title, description and channel: the
-   word "iron" or "storm" in it. Nothing in Raid-Helper says so otherwise. */
+   Which raid an event belongs to is decided by the Discord channel it was posted in: Iron
+   signups go up in a channel whose name contains "iron", Storm in one containing "storm".
+   Raid-Helper sends that name with every event (channelName); the title is ignored, so a
+   raid can be called anything. */
 
 const GROUP_SIZE = 10;
 const STORE_PREFIX = 'forever_split:';
@@ -156,12 +158,14 @@ function setStatus(msg, kind){
 
 function startOf(ev){ return Number(ev.startTime || ev.startTimestamp || 0); }
 
-// 'iron', 'storm', or '' when an event names neither (or, ambiguously, both).
+// 'iron', 'storm', or '' from the event's Discord channel name — '' when the channel names
+// neither team (or, ambiguously, both).
 function teamOf(ev){
-  const text = [ev.title, ev.description, ev.channelName, ev.displayTitle].filter(Boolean).join(' ');
-  const iron = /\biron\b/i.test(text), storm = /\bstorm\b/i.test(text);
+  const ch = String(ev.channelName || '');
+  const iron = /iron/i.test(ch), storm = /storm/i.test(ch);
   return iron === storm ? '' : iron ? 'iron' : 'storm';
 }
+function channelOf(ev){ return ev.channelName ? '#' + ev.channelName : ''; }
 const TEAM_LABEL = { iron:'Iron', storm:'Storm' };
 
 function isUpcoming(ev){ return startOf(ev) >= Date.now() / 1000 - STARTED_GRACE; }
@@ -214,13 +218,14 @@ function selectTeam(t){
     renderAll();
     document.getElementById('eventMeta').textContent = '';
     setStatus(t ? 'No upcoming ' + TEAM_LABEL[t] + ' signup. An event counts as ' + TEAM_LABEL[t] +
-      ' when its title, description or channel says "' + t + '". Pick any signup with "Any signup".' : 'No upcoming signups.', 'err');
+      ' when it is posted in a Discord channel whose name contains "' + t + '". Pick any signup with "Any signup".' : 'No upcoming signups.', 'err');
   }
 }
 
 function eventLabel(ev){
   const when = RH.fmtEventDate(ev);
-  return (when ? when + ' — ' : '') + String(ev.title || 'Untitled event') + (ev._team ? ' [' + TEAM_LABEL[ev._team] + ']' : '');
+  const ch = channelOf(ev);
+  return (when ? when + ' — ' : '') + String(ev.title || 'Untitled event') + (ch ? '  (' + ch + ')' : '');
 }
 
 // The dropdown: the chosen team's upcoming signups first, then everything else upcoming,
@@ -267,7 +272,8 @@ async function loadSignups(){
   if(want !== eventId) return;
   loadedId = want;
   const listed = events.find(x => x._id === eventId) || {};
-  eventInfo = { title: ev.title || listed.title || 'Untitled event', when: RH.fmtEventDate(listed.startTime ? listed : ev), team: listed._team || teamOf(ev) };
+  eventInfo = { title: ev.title || listed.title || 'Untitled event', when: RH.fmtEventDate(listed.startTime ? listed : ev),
+                team: listed._team || teamOf(ev), channel: channelOf(listed.channelName ? listed : ev) };
 
   let n = 0;
   const signups = RH.mapSignups(ev.signUps || ev.signups || [], () => 's' + (n++));
@@ -340,6 +346,7 @@ function renderMeta(active){
   const t = eventInfo.team;
   document.getElementById('eventMeta').innerHTML =
     '<b>' + whEsc(eventInfo.title) + '</b>' + (t ? '<span class="sp-team ' + t + '">' + TEAM_LABEL[t] + '</span>' : '') +
+    (eventInfo.channel ? ' · ' + whEsc(eventInfo.channel) : '') +
     (eventInfo.when ? ' · ' + whEsc(eventInfo.when) : '') +
     ' · ' + active + ' signed up' + (pool.length > active ? ', ' + (pool.length - active) + ' tentative or bench' : '') +
     (forever ? '' : ' · <span class="sp-diff">roles from Raid-Helper only (the teams could not be read)</span>');

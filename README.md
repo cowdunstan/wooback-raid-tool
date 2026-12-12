@@ -31,6 +31,7 @@ under **`/legacy/`**.
 /photobook.html      any signed-in member — the guild photobook, moderated and AI-tagged
 /forever-roster.html any signed-in member — the WoW Forever guild roster, live from Blizzard
 /forever-teams.html  officers — assigning Forever characters to the Iron and Storm raid teams
+/forever-split.html  officers — one Iron or Storm Raid-Helper signup split into two 10-mans
 /forever-loot.html   any signed-in member — the WoW Forever loot log; officers import and edit it
 /styles.css /menu.js /app.js /groups.js /loot-prio.js /my-priority.js /loot-sheet.js
 /apply-questions.js  the application's question list, shared by apply, applications, application-stats
@@ -111,7 +112,7 @@ session.
   cards hidden from members). The old interest poll (`legacy/forever.html`) is no longer
   carded here; it is still in the `legacy/` nav. Every signed-in Forever page — this
   one, `launch.html`, `launch-responses.html`, `applications.html`,
-  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html`, `forever-loot.html` — carries the hamburger with `data-nav="forever"`, which
+  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html`, `forever-split.html`, `forever-loot.html` — carries the hamburger with `data-nav="forever"`, which
   makes `menu.js` render `FOREVER_NAV_LINKS` (the root pages, plus a link across to the
   TBC tools) instead of the `legacy/` `NAV_LINKS`. `apply.html` is public and has none.
 - **`launch.html`** *(root, any signed-in tier)* — the **WoW Forever launch poll**, for
@@ -179,6 +180,24 @@ session.
   wrong claim, from a list of every member and poll respondent. A character that has left
   the guild stays on its team, dashed, until an officer moves it. A member who opens the page
   is sent to the roster. The gate is cosmetic; the routes are `RequireOfficer`.
+- **`forever-split.html`** *(root, officers only)* — divides one 20-man Raid-Helper signup into
+  two even **10-mans**. It opens on the nearest upcoming **Iron** or **Storm** signup (one that
+  started up to three hours ago still counts); the team buttons jump to that team's nearest, and
+  the dropdown offers every upcoming signup, then recent ones. Raid-Helper has no notion of the
+  teams, so an event belongs to one when its title, description or channel contains the word
+  `iron` or `storm`; one naming neither shows only under **Any signup**. Each signup is matched to
+  a Forever character by the Discord id that made it (its owner) or else by name, and the role
+  an officer set on `forever-teams.html` decides tank and healer over the one signed up under;
+  DPS split melee/ranged from the signup, then spec and class. A raider who isn't on that raid's
+  team there is tagged with the team they are on. **Auto-split** deals firm signups role by role
+  to whichever group has fewer of that role, then of that class; tanks and healers go first, so
+  past 20 it's DPS left in the pool. Tentative and bench stay out until dragged in. Drag to move,
+  drop onto a name to swap, double-click to send back; a role that differs between the groups
+  shows amber. The split is kept per event in this browser's `localStorage`
+  (`forever_split:<eventId>`), nowhere on the server, and **Copy groups** puts both lists on the
+  clipboard. `#event=<id>` links a signup. Reads only: the Raid-Helper proxy and `GET
+  /api/forever/teams`, whose officer gate is the real one; without it the page falls back to
+  Raid-Helper's roles.
 - **`forever-loot.html`** *(root, any signed-in tier; writes are officers only)* — the
   **WoW Forever loot log**, the TBC `legacy/loot.html` and `loot-history.html` in one page.
   Everyone sees every award newest first — item (a Wowhead Forever tooltip when it has an
@@ -191,6 +210,7 @@ session.
   The Gargul import is written against the TBC export's shape and has **not** been tried
   with a real Forever export yet: if Forever's Gargul names winners differently, the name
   matching (below) is the place to adjust.
+- **`photobook.html`** *(root, any signed-in member)* — the guild photobook.
   **Upload a photo** opens a dialog for a screenshot or photo and an optional caption. Dropping
   or pasting (Ctrl+V) an image anywhere on the page opens it with that image already in; dragging
   a file in opens it to aim at, and dragging back out closes it again. A touch screen gets a tap
@@ -947,6 +967,43 @@ import and **Refresh gear** still speak only `classicann`.
 The backend's allowed browser origins (`wooback.info`, `www.wooback.info`,
 `cowdunstan.github.io`) are in `appsettings.json` (`AllowedOrigins`). The board's
 API calls only work from those origins, not a bare `localhost` preview.
+
+### 8. Weekly Iron & Storm raid signups
+Every Saturday at 11:07 UTC, `.github/workflows/weekly-raid-events.yml` runs
+`scripts/create-weekly-events.mjs`. The script posts the **following weekend's**
+Raid-Helper events for the two Forever raid teams by calling Raid-Helper's
+`POST /v4/servers/{server}/channels/{channel}/event` directly. The backend has no
+part in it.
+
+| Team | Raids (US Eastern) |
+|---|---|
+| Iron | Saturday and Sunday, 8:30 am |
+| Storm | Saturday and Sunday, 9:00 am |
+
+These times are set as defaults in the workflow file. They are read in
+`America/New_York`, so they stay at the same clock time through daylight saving. A run
+posts the week that starts seven days after it. From the Saturday cron, that is the
+next Saturday and Sunday, both put up a full week ahead. It does not post the weekend
+the run falls on. Before creating anything, it reads the server's posted events and
+skips any raid that already has an event in that channel at the same start time, so
+**Run workflow** is safe to repeat.
+
+Configure it under *Settings → Secrets and variables → Actions*:
+
+| Name | Kind | |
+|---|---|---|
+| `RAIDHELPER_API_KEY` | secret | The `/apikey` server token. It is the same token as the backend's `RaidHelper__Token`. |
+| `RH_LEADER_ID` | variable | The Discord user id shown as leader. Required. |
+| `RH_IRON_CHANNEL_ID` / `RH_STORM_CHANNEL_ID` | variable | The channel each team's events post in. Required. |
+| `RH_TEMPLATE_ID` | variable | The Raid-Helper template. Optional; `RH_IRON_TEMPLATE_ID` / `RH_STORM_TEMPLATE_ID` override it per team. |
+| `RH_IRON_RAIDS` / `RH_STORM_RAIDS` | variable | Optional. Overrides the team's times above, e.g. `Sat 08:30, Sun 08:30`. |
+| `RH_TIMEZONE` | variable | Optional. Overrides `America/New_York`. |
+| `RH_IRON_TITLE`, `RH_IRON_DESCRIPTION`, `RH_IRON_LEADER_ID` (and `STORM_`) | variable | Optional per-team overrides. The default title is `Iron Raid` / `Storm Raid`. |
+| `RH_SERVER_ID` | variable | The Discord server. Defaults to wooback's. |
+
+A config mistake, such as a malformed time or a missing channel, fails the run before
+anything is posted. After setting the variables, run the workflow once by hand and
+check the times in Discord before relying on the schedule.
 
 ## Local development
 The backend needs a local Postgres and secrets via user-secrets. See

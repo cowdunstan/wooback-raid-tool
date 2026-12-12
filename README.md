@@ -184,19 +184,22 @@ session.
   two even **10-mans**. It opens on the nearest upcoming **Iron** or **Storm** signup (one that
   started up to three hours ago still counts); the team buttons jump to that team's nearest, and
   the dropdown offers every upcoming signup, then recent ones. An event's team is the Discord
-  channel it was posted in: one whose name contains `iron` or `storm` (Raid-Helper's
-  `channelName`). The title plays no part. A signup in any other channel shows only under
-  **Any signup**. Each signup is matched to
+  channel it was posted in (Raid-Helper's `channelName`): `#iron-signups` or `#storm-signups`,
+  named in `TEAM_CHANNELS` on the page, so a renamed channel is renamed there too. The title
+  plays no part. A signup in any other channel shows only under **Any signup**. Each signup is matched to
   a Forever character by the Discord id that made it (its owner) or else by name, and the role
   an officer set on `forever-teams.html` decides tank and healer over the one signed up under;
   DPS split melee/ranged from the signup, then spec and class. A raider who isn't on that raid's
   team there is tagged with the team they are on. **Auto-split** deals firm signups role by role
   to whichever group has fewer of that role, then of that class; tanks and healers go first, so
-  past 20 it's DPS left in the pool. Tentative and bench stay out until dragged in. Drag to move,
-  drop onto a name to swap, double-click to send back; a role that differs between the groups
-  shows amber. The split is kept per event in this browser's `localStorage`
-  (`forever_split:<eventId>`), nowhere on the server, and **Copy groups** puts both lists on the
-  clipboard. `#event=<id>` links a signup. Reads only: the Raid-Helper proxy and `GET
+  past 20 it's DPS left in the pool. Tentative and bench stay out until dragged in. The two groups are
+  laid out as one table, a **row per role** (tanks, healers, melee, ranged) and a column per
+  group, with each row's two counts beside it in amber when they differ. Drag to move, drop
+  onto a name to swap, double-click to send back. Dropping a raider into another role's row
+  makes them count as that role for this split (a bear signed up as melee), tagged with what
+  they signed up as. **Copy groups** puts both groups on the clipboard, role by role. The
+  split, role changes included, is kept per event in this browser's `localStorage`
+  (`forever_split:<eventId>`), nowhere on the server. `#event=<id>` links a signup. Reads only: the Raid-Helper proxy and `GET
   /api/forever/teams`, whose officer gate is the real one; without it the page falls back to
   Raid-Helper's roles.
 - **`forever-loot.html`** *(root, any signed-in tier; writes are officers only)* — the

@@ -915,6 +915,43 @@ The backend's allowed browser origins (`wooback.info`, `www.wooback.info`,
 `cowdunstan.github.io`) are in `appsettings.json` (`AllowedOrigins`). The board's
 API calls only work from those origins, not a bare `localhost` preview.
 
+### 8. Weekly Iron & Storm raid signups
+Every Saturday at 11:07 UTC, `.github/workflows/weekly-raid-events.yml` runs
+`scripts/create-weekly-events.mjs`. The script posts the **following weekend's**
+Raid-Helper events for the two Forever raid teams by calling Raid-Helper's
+`POST /v4/servers/{server}/channels/{channel}/event` directly. The backend has no
+part in it.
+
+| Team | Raids (US Eastern) |
+|---|---|
+| Iron | Saturday and Sunday, 8:30 am |
+| Storm | Saturday and Sunday, 9:00 am |
+
+These times are set as defaults in the workflow file. They are read in
+`America/New_York`, so they stay at the same clock time through daylight saving. A run
+posts the week that starts seven days after it. From the Saturday cron, that is the
+next Saturday and Sunday, both put up a full week ahead. It does not post the weekend
+the run falls on. Before creating anything, it reads the server's posted events and
+skips any raid that already has an event in that channel at the same start time, so
+**Run workflow** is safe to repeat.
+
+Configure it under *Settings → Secrets and variables → Actions*:
+
+| Name | Kind | |
+|---|---|---|
+| `RAIDHELPER_API_KEY` | secret | The `/apikey` server token. It is the same token as the backend's `RaidHelper__Token`. |
+| `RH_LEADER_ID` | variable | The Discord user id shown as leader. Required. |
+| `RH_IRON_CHANNEL_ID` / `RH_STORM_CHANNEL_ID` | variable | The channel each team's events post in. Required. |
+| `RH_TEMPLATE_ID` | variable | The Raid-Helper template. Optional; `RH_IRON_TEMPLATE_ID` / `RH_STORM_TEMPLATE_ID` override it per team. |
+| `RH_IRON_RAIDS` / `RH_STORM_RAIDS` | variable | Optional. Overrides the team's times above, e.g. `Sat 08:30, Sun 08:30`. |
+| `RH_TIMEZONE` | variable | Optional. Overrides `America/New_York`. |
+| `RH_IRON_TITLE`, `RH_IRON_DESCRIPTION`, `RH_IRON_LEADER_ID` (and `STORM_`) | variable | Optional per-team overrides. The default title is `Iron Raid` / `Storm Raid`. |
+| `RH_SERVER_ID` | variable | The Discord server. Defaults to wooback's. |
+
+A config mistake, such as a malformed time or a missing channel, fails the run before
+anything is posted. After setting the variables, run the workflow once by hand and
+check the times in Discord before relying on the schedule.
+
 ## Local development
 The backend needs a local Postgres and secrets via user-secrets. See
 `server/WoobackVash.Api` — `dotnet run` with a `ConnectionStrings:Default` and

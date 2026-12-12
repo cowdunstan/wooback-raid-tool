@@ -188,6 +188,7 @@ app.MapPhotoEndpoints();
 
 // Read-only WoW: Forever data from Blizzard — the guild roster and a character's gear.
 app.MapForeverEndpoints();
+app.MapForeverLootEndpoints();
 
 app.Run();
 

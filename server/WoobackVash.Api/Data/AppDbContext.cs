@@ -24,6 +24,8 @@ public class AppDbContext : DbContext
     public DbSet<PhotoImage> PhotoImages => Set<PhotoImage>();
     public DbSet<PhotoRejection> PhotoRejections => Set<PhotoRejection>();
     public DbSet<ForeverCharacter> ForeverCharacters => Set<ForeverCharacter>();
+    public DbSet<ForeverLootAward> ForeverLootAwards => Set<ForeverLootAward>();
+    public DbSet<ForeverLootRoll> ForeverLootRolls => Set<ForeverLootRoll>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -55,6 +57,37 @@ public class AppDbContext : DbContext
             e.Property(x => x.Role).HasMaxLength(8);
             // "My characters" on the roster page.
             e.HasIndex(x => x.OwnerUid);
+        });
+
+        b.Entity<ForeverLootAward>(e =>
+        {
+            e.Property(x => x.ItemName).HasMaxLength(200);
+            e.Property(x => x.WinnerName).HasMaxLength(64);
+            e.Property(x => x.WinnerSlug).HasMaxLength(64);
+            e.Property(x => x.WinnerClass).HasMaxLength(24);
+            e.Property(x => x.AwardedBy).HasMaxLength(64);
+            e.Property(x => x.EnteredByUid).HasMaxLength(32);
+            e.Property(x => x.Checksum).HasMaxLength(128);
+            e.Property(x => x.Note).HasMaxLength(500);
+            // Gargul's per-award id: unique when present, so re-importing a night skips what's
+            // already in. Postgres treats NULLs as distinct, so hand-typed awards are unaffected.
+            e.HasIndex(x => x.Checksum).IsUnique();
+            // The log lists newest first; the roster looks a character's wins up by slug.
+            e.HasIndex(x => x.AwardedAt);
+            e.HasIndex(x => x.WinnerSlug);
+            e.HasMany(x => x.Rolls)
+             .WithOne(r => r.Award)
+             .HasForeignKey(r => r.AwardId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ForeverLootRoll>(e =>
+        {
+            e.Property(x => x.PlayerName).HasMaxLength(64);
+            e.Property(x => x.PlayerSlug).HasMaxLength(64);
+            e.Property(x => x.Class).HasMaxLength(24);
+            e.Property(x => x.Classification).HasMaxLength(16);
+            e.HasIndex(x => x.PlayerSlug);
         });
 
         b.Entity<Photo>(e =>

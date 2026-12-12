@@ -236,6 +236,128 @@ namespace WoobackVash.Api.Data.Migrations
                     b.ToTable("ForeverCharacters");
                 });
 
+            modelBuilder.Entity("WoobackVash.Api.Models.ForeverLootAward", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AwardedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AwardedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Checksum")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("Disenchanted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("EnteredByUid")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long?>("ItemId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("OffSpec")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("PlusOne")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SoftReserve")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Tmb")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("WinnerClass")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("WinnerName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("WinnerSlug")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("Wishlist")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AwardedAt");
+
+                    b.HasIndex("Checksum")
+                        .IsUnique();
+
+                    b.HasIndex("WinnerSlug");
+
+                    b.ToTable("ForeverLootAwards");
+                });
+
+            modelBuilder.Entity("WoobackVash.Api.Models.ForeverLootRoll", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("AwardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Class")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Classification")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("PlayerName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PlayerSlug")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("PlusOneState")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Priority")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("RolledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AwardId");
+
+                    b.HasIndex("PlayerSlug");
+
+                    b.ToTable("ForeverLootRolls");
+                });
+
             modelBuilder.Entity("WoobackVash.Api.Models.GuildApplication", b =>
                 {
                     b.Property<Guid>("Id")
@@ -766,6 +888,17 @@ namespace WoobackVash.Api.Data.Migrations
                     b.Navigation("RaidEvent");
                 });
 
+            modelBuilder.Entity("WoobackVash.Api.Models.ForeverLootRoll", b =>
+                {
+                    b.HasOne("WoobackVash.Api.Models.ForeverLootAward", "Award")
+                        .WithMany("Rolls")
+                        .HasForeignKey("AwardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Award");
+                });
+
             modelBuilder.Entity("WoobackVash.Api.Models.LootAward", b =>
                 {
                     b.HasOne("WoobackVash.Api.Models.Character", "Character")
@@ -820,6 +953,11 @@ namespace WoobackVash.Api.Data.Migrations
                         .HasForeignKey("WoobackVash.Api.Models.PhotoImage", "PhotoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("WoobackVash.Api.Models.ForeverLootAward", b =>
+                {
+                    b.Navigation("Rolls");
                 });
 
             modelBuilder.Entity("WoobackVash.Api.Models.LootAward", b =>

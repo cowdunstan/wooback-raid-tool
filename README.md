@@ -31,6 +31,7 @@ under **`/legacy/`**.
 /photobook.html      any signed-in member — the guild photobook, moderated and AI-tagged
 /forever-roster.html any signed-in member — the WoW Forever guild roster, live from Blizzard
 /forever-teams.html  officers — assigning Forever characters to the Iron and Storm raid teams
+/forever-loot.html   any signed-in member — the WoW Forever loot log; officers import and edit it
 /styles.css /menu.js /app.js /groups.js /loot-prio.js /my-priority.js /loot-sheet.js
 /apply-questions.js  the application's question list, shared by apply, applications, application-stats
 /launch-questions.js the launch poll's question list, shared by launch + launch-responses
@@ -110,7 +111,7 @@ session.
   cards hidden from members). The old interest poll (`legacy/forever.html`) is no longer
   carded here; it is still in the `legacy/` nav. Every signed-in Forever page — this
   one, `launch.html`, `launch-responses.html`, `applications.html`,
-  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html` — carries the hamburger with `data-nav="forever"`, which
+  `application-stats.html`, `photobook.html`, `forever-roster.html`, `forever-teams.html`, `forever-loot.html` — carries the hamburger with `data-nav="forever"`, which
   makes `menu.js` render `FOREVER_NAV_LINKS` (the root pages, plus a link across to the
   TBC tools) instead of the `legacy/` `NAV_LINKS`. `apply.html` is public and has none.
 - **`launch.html`** *(root, any signed-in tier)* — the **WoW Forever launch poll**, for
@@ -162,6 +163,9 @@ session.
   gear one row at a time, so there is nothing for the API to refuse. **That's me** claims an unclaimed character as yours and **Not me** lets it go;
   a character someone else has claimed is an officer's to change. Officers also get
   **Refresh from Blizzard**, which skips the roster cache. Teams aren't shown here.
+  The open row also lists the character's **loot**: what it has won, and the items it bid
+  on and lost (its bid, and who took it), read once from `GET /api/forever/loot` on the
+  first row opened.
 - **`forever-teams.html`** *(root, officers only)* — assigning Forever characters to the two
   raid teams: **Iron**, the sweaty parsing group, and **Storm**, the semi-hardcore one, each
   with its own bench. The launch poll asks for those groups by their old names (`sweaty`,
@@ -175,7 +179,18 @@ session.
   wrong claim, from a list of every member and poll respondent. A character that has left
   the guild stays on its team, dashed, until an officer moves it. A member who opens the page
   is sent to the roster. The gate is cosmetic; the routes are `RequireOfficer`.
-- **`photobook.html`** *(root, any signed-in member)* — the guild photobook.
+- **`forever-loot.html`** *(root, any signed-in tier; writes are officers only)* — the
+  **WoW Forever loot log**, the TBC `legacy/loot.html` and `loot-history.html` in one page.
+  Everyone sees every award newest first — item (a Wowhead Forever tooltip when it has an
+  id), winner in their class colour or *Disenchanted*, when and by whom, and the bids behind
+  a toggle — and can search it by item, winner or bidder. **Officers** also get the two cards
+  that write: **Import from Gargul**, the same *Detailed (JSON)* `/gl export` paste the TBC
+  log takes, and **Add an award by hand**, with the winner picked from the Forever roster,
+  plus a delete on each row. The cards are hidden from members cosmetically; the routes are
+  `RequireOfficer`. Forever loot is its own tables, never the TBC log, history or stats.
+  The Gargul import is written against the TBC export's shape and has **not** been tried
+  with a real Forever export yet: if Forever's Gargul names winners differently, the name
+  matching (below) is the place to adjust.
   **Upload a photo** opens a dialog for a screenshot or photo and an optional caption. Dropping
   or pasting (Ctrl+V) an image anywhere on the page opens it with that image already in; dragging
   a file in opens it to aim at, and dragging back out closes it again. A touch screen gets a tap
@@ -780,6 +795,24 @@ A .NET 8 Minimal-API app (EF Core + Npgsql). Routes:
   `{ team, role, ownerUid }` replaces all three (null clears); team is `iron`, `iron-bench`,
   `storm` or `storm-bench`, role `tank`, `healer` or `dps`. Teams and roles reach no member
   route. See *Blizzard credentials* for the namespaces.
+- **Forever loot** — `ForeverLootAwards` and `ForeverLootRolls`, the Forever twins of
+  `LootAwards`/`LootRolls`, apart from them for the same reason `ForeverCharacters` is. A
+  winner or bidder is stored by the **name** the export or officer gave, and by a roster
+  **slug** when that name pins one character down: the whole name as `name-surname` (hyphen
+  or space), else its first word — so Gargul's `Name-Realm` works — as a first name only one
+  roster character has. A first name two characters share matches neither, on purpose. The
+  slug is not a foreign key (a `ForeverCharacters` row exists only once claimed or assigned).
+  Unmatched names stay by name and are retried on every import. Any signed-in session: `GET
+  /api/forever/loot` returns every award newest first, `{ id, itemName, itemId, note,
+  disenchanted, winner, winnerSlug, winnerClass, offSpec, awardedBy, awardedAt, rolls: [{
+  player, playerSlug, cls, amount, classification, priority }] }`, names and classes taken
+  from the live roster when resolved. **Officers**: `POST /api/forever/loot/import` takes a
+  Gargul export (`{ items: [...] }`, the TBC import's DTOs), deduped on Gargul's checksum, and
+  returns `{ imported, skipped, disenchants, rollsRecorded, relinked, unmatched, rosterError
+  }` — a Blizzard failure doesn't fail the import, it just matches nobody that time. `POST
+  /api/forever/loot` `{ itemName, itemId, winnerSlug | winnerName, disenchanted, note,
+  awardedAt }` adds one by hand (a `winnerSlug` must be on the roster). `DELETE
+  /api/forever/loot/{id}` removes one with its bids.
 - **Health** — `/healthz` (liveness), `/readyz` (DB reachability + error detail).
 
 Non-secret config (Discord client id, guild id, role ids, WCL guild identity)

@@ -39,11 +39,36 @@
   .stag.iron,.sp-team.iron{background:rgba(181,188,196,.22);color:#d4d9de;}
   .stag.storm,.sp-team.storm{background:rgba(90,169,230,.2);color:#8cc4f0;}
   .stag.iron-bench,.stag.storm-bench{background:rgba(168,168,178,.22);color:var(--text-dim);}
-  .group-col.g1{border-top:3px solid var(--accent);}
-  .group-col.g2{border-top:3px solid #a875e8;}
   .sp-diff{color:var(--amber);}
-  .group-list .chip.drop-on{outline:2px solid var(--accent);outline-offset:1px;}
-  .group-list.drop,.roster-pool.drop{border-color:var(--accent);background:rgba(var(--accent-rgb),.06);}
+  /* The two groups as one table: a row per role, a column per group, so a role's two cells
+     sit side by side and the groups compare at a glance. */
+  .sp-split{
+    display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,1fr);
+    background:var(--panel);border:1px solid var(--panel-line);border-radius:10px;
+    padding:6px 12px 12px;margin-bottom:20px;column-gap:12px;
+  }
+  .sp-split > *{padding:10px 0;border-top:1px solid var(--panel-line);min-width:0;}
+  .sp-split > .sp-top{border-top:none;}
+  .sp-ghead{border-top:3px solid var(--accent);margin-top:6px;padding-top:8px;}
+  .sp-ghead.g2{border-top-color:#a875e8;}
+  .sp-ghead .group-head{margin:0;}
+  .sp-classes{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10.5px;text-transform:uppercase;letter-spacing:1px;font-weight:600;color:var(--text-dim);}
+  .sp-classes b{color:var(--text);font-size:12px;}
+  .sp-role{display:flex;flex-direction:column;gap:2px;justify-content:center;}
+  .sp-role .name{font-family:'Cinzel',serif;font-weight:700;font-size:14px;color:var(--heading);}
+  .sp-role .n{font-size:11.5px;color:var(--text-dim);}
+  .sp-role .n b{color:var(--text);}
+  .sp-cell{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;min-height:44px;
+    border:1px dashed transparent;border-radius:8px;padding:6px;margin:4px 0;transition:border-color .15s, background .15s;}
+  .sp-cell:empty::after{content:'—';color:var(--text-dim);font-size:12px;align-self:center;padding-left:4px;}
+  .sp-cell .chip.drop-on{outline:2px solid var(--accent);outline-offset:1px;}
+  .sp-cell.drop,.roster-pool.drop{border-color:var(--accent);background:rgba(var(--accent-rgb),.06);}
+  .stag.moved{background:rgba(var(--accent-rgb),.18);color:var(--accent);}
+  @media (max-width:640px){
+    .sp-split{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+    .sp-split > .sp-role,.sp-split > .sp-corner{grid-column:1 / -1;flex-direction:row;gap:8px;align-items:baseline;padding-bottom:0;}
+    .sp-split > .sp-cell{border-top:none;}
+  }
 </style>
 
 <div class="app">
@@ -67,7 +92,7 @@
     </div>
 
     <h1>Split roster</h1>
-    <p class="subtitle">Divide a 20-man signup into two even 10-mans. The page opens on the nearest upcoming <b>Iron</b> or <b>Storm</b> signup; switch team or pick any upcoming signup below. <b>Auto-split</b> deals tanks, healers, melee and ranged evenly between the groups, keeping classes apart where it can. Then drag to adjust: drop a name onto another to swap them, or double-click a name to send it back to the pool.</p>
+    <p class="subtitle">Divide a 20-man signup into two even 10-mans. The page opens on the nearest upcoming signup in <b>#iron-signups</b> or <b>#storm-signups</b>; switch team or pick any upcoming signup below. <b>Auto-split</b> deals tanks, healers, melee and ranged evenly between the groups, keeping classes apart where it can. Each group is laid out in rows by role, so the two line up side by side. Drag to adjust: drop a name onto another to swap them, drop it into another role's row to change the role it counts as, or double-click a name to send it back to the pool.</p>
 
     <div class="roster-panel">
       <div class="sp-pick">
@@ -105,18 +130,7 @@
       <div class="roster-pool" id="pool" data-drop="0"></div>
     </div>
 
-    <div class="group-grid">
-      <div class="group-col g1">
-        <div class="group-head"><span>Group 1</span><span id="count1">0/10</span></div>
-        <div class="group-tally" id="tally1"></div>
-        <div class="roster-pool group-list" id="list1" data-drop="1"></div>
-      </div>
-      <div class="group-col g2">
-        <div class="group-head"><span>Group 2</span><span id="count2">0/10</span></div>
-        <div class="group-tally" id="tally2"></div>
-        <div class="roster-pool group-list" id="list2" data-drop="2"></div>
-      </div>
-    </div>
+    <div class="sp-split" id="split"></div>
   </div>
 </div>
 
@@ -129,15 +143,19 @@
    (ForeverCharacters.ownerUid) and failing that by name, so the role an officer set on
    the teams page wins over the role the raider signed up under.
 
-   Which raid an event belongs to is read off its title, description and channel: the
-   word "iron" or "storm" in it. Nothing in Raid-Helper says so otherwise. */
+   Which raid an event belongs to is decided by the Discord channel it was posted in:
+   TEAM_CHANNELS below. Raid-Helper sends that name with every event (channelName); the title
+   is ignored, so a raid can be called anything. Rename a channel in Discord, rename it here. */
 
 const GROUP_SIZE = 10;
+// The Discord channel each team's Raid-Helper signups are posted in.
+const TEAM_CHANNELS = { iron: 'iron-signups', storm: 'storm-signups' };
 const STORE_PREFIX = 'forever_split:';
 // A raid that started up to this long ago still counts as the upcoming one: it's the
 // signup an officer is splitting on the night.
 const STARTED_GRACE = 3 * 3600;
 const BUCKETS = [['tank','Tanks'], ['healer','Healers'], ['melee','Melee'], ['ranged','Ranged']];
+const BUCKET_LABEL = { tank:'a tank', healer:'a healer', melee:'melee', ranged:'ranged' };
 
 let events = [];          // Raid-Helper events, soonest first
 let team = 'iron';        // 'iron' | 'storm' | '' (any)
@@ -156,12 +174,12 @@ function setStatus(msg, kind){
 
 function startOf(ev){ return Number(ev.startTime || ev.startTimestamp || 0); }
 
-// 'iron', 'storm', or '' when an event names neither (or, ambiguously, both).
+// 'iron', 'storm', or '' from the event's Discord channel — '' for any other channel.
 function teamOf(ev){
-  const text = [ev.title, ev.description, ev.channelName, ev.displayTitle].filter(Boolean).join(' ');
-  const iron = /\biron\b/i.test(text), storm = /\bstorm\b/i.test(text);
-  return iron === storm ? '' : iron ? 'iron' : 'storm';
+  const ch = String(ev.channelName || '').trim().replace(/^#/, '').toLowerCase();
+  return Object.keys(TEAM_CHANNELS).find(t => TEAM_CHANNELS[t] === ch) || '';
 }
+function channelOf(ev){ return ev.channelName ? '#' + ev.channelName : ''; }
 const TEAM_LABEL = { iron:'Iron', storm:'Storm' };
 
 function isUpcoming(ev){ return startOf(ev) >= Date.now() / 1000 - STARTED_GRACE; }
@@ -214,13 +232,14 @@ function selectTeam(t){
     renderAll();
     document.getElementById('eventMeta').textContent = '';
     setStatus(t ? 'No upcoming ' + TEAM_LABEL[t] + ' signup. An event counts as ' + TEAM_LABEL[t] +
-      ' when its title, description or channel says "' + t + '". Pick any signup with "Any signup".' : 'No upcoming signups.', 'err');
+      ' when it is posted in #' + TEAM_CHANNELS[t] + '. Pick any signup with "Any signup".' : 'No upcoming signups.', 'err');
   }
 }
 
 function eventLabel(ev){
   const when = RH.fmtEventDate(ev);
-  return (when ? when + ' — ' : '') + String(ev.title || 'Untitled event') + (ev._team ? ' [' + TEAM_LABEL[ev._team] + ']' : '');
+  const ch = channelOf(ev);
+  return (when ? when + ' — ' : '') + String(ev.title || 'Untitled event') + (ch ? '  (' + ch + ')' : '');
 }
 
 // The dropdown: the chosen team's upcoming signups first, then everything else upcoming,
@@ -267,7 +286,8 @@ async function loadSignups(){
   if(want !== eventId) return;
   loadedId = want;
   const listed = events.find(x => x._id === eventId) || {};
-  eventInfo = { title: ev.title || listed.title || 'Untitled event', when: RH.fmtEventDate(listed.startTime ? listed : ev), team: listed._team || teamOf(ev) };
+  eventInfo = { title: ev.title || listed.title || 'Untitled event', when: RH.fmtEventDate(listed.startTime ? listed : ev),
+                team: listed._team || teamOf(ev), channel: channelOf(listed.channelName ? listed : ev) };
 
   let n = 0;
   const signups = RH.mapSignups(ev.signUps || ev.signups || [], () => 's' + (n++));
@@ -276,6 +296,9 @@ async function loadSignups(){
   // Put back this event's split, if one was saved; otherwise deal it fresh.
   groups = { 1: [], 2: [] };
   const saved = readSaved();
+  if(saved && saved.roles){
+    pool.forEach(c => { if(saved.roles[c.key]) c.bucket = saved.roles[c.key]; });
+  }
   if(saved){
     [1, 2].forEach(g => (saved[g] || []).forEach(key => {
       const c = pool.find(x => x.key === key);
@@ -333,13 +356,14 @@ function toChip(s){
   // Flag a raider who isn't on this raid's team on the teams page.
   let tag = '';
   if(fc && fc.team && eventTeam() && fc.team !== eventTeam()) tag = fc.team.replace('-', ' ');
-  return Object.assign({}, s, { cls, key: s.name.toLowerCase(), bucket, tag, role: cls || bucket });
+  return Object.assign({}, s, { cls, key: s.name.toLowerCase(), bucket, signedBucket: bucket, tag, role: cls || bucket });
 }
 
 function renderMeta(active){
   const t = eventInfo.team;
   document.getElementById('eventMeta').innerHTML =
     '<b>' + whEsc(eventInfo.title) + '</b>' + (t ? '<span class="sp-team ' + t + '">' + TEAM_LABEL[t] + '</span>' : '') +
+    (eventInfo.channel ? ' · ' + whEsc(eventInfo.channel) : '') +
     (eventInfo.when ? ' · ' + whEsc(eventInfo.when) : '') +
     ' · ' + active + ' signed up' + (pool.length > active ? ', ' + (pool.length - active) + ' tentative or bench' : '') +
     (forever ? '' : ' · <span class="sp-diff">roles from Raid-Helper only (the teams could not be read)</span>');
@@ -384,14 +408,17 @@ function autoSplit(fresh){
     (left ? '; ' + left + ' more signed up than fit, and wait in the pool.' : '.'));
 }
 
-function place(id, g){
+// Into group g, and into role `bucket` when it was dropped into a role's row: that is how an
+// officer says a raider counts as something else tonight (a bear who signed up as melee).
+function place(id, g, bucket){
   const c = chipById(id);
   if(!c) return;
-  if(groupOf(id) === g) return;
-  if(groups[g].length >= GROUP_SIZE){ setStatus('Group ' + g + ' is full. Drop onto a name to swap instead.', 'err'); return; }
-  removeFromGroups(id);
-  groups[g].push(id);
-  setStatus(c.name + ' → Group ' + g + '.');
+  const reRole = bucket !== undefined && bucket !== c.bucket;
+  if(groupOf(id) === g && !reRole) return;
+  if(groupOf(id) !== g && groups[g].length >= GROUP_SIZE){ setStatus('Group ' + g + ' is full. Drop onto a name to swap instead.', 'err'); return; }
+  if(groupOf(id) !== g){ removeFromGroups(id); groups[g].push(id); }
+  if(reRole) c.bucket = bucket;
+  setStatus(c.name + ' → Group ' + g + (reRole ? ' as ' + (BUCKET_LABEL[bucket] || 'no role') : '') + '.');
   save(); renderAll();
 }
 
@@ -418,7 +445,9 @@ function swap(a, b){
 function save(){
   if(!loadedId || loadedId !== eventId) return;
   const keys = g => groups[g].map(id => chipById(id).key);
-  try{ localStorage.setItem(STORE_PREFIX + eventId, JSON.stringify({ 1: keys(1), 2: keys(2), at: Date.now() })); }catch(e){}
+  const roles = {};
+  pool.forEach(c => { if(c.bucket !== c.signedBucket) roles[c.key] = c.bucket; });
+  try{ localStorage.setItem(STORE_PREFIX + eventId, JSON.stringify({ 1: keys(1), 2: keys(2), roles, at: Date.now() })); }catch(e){}
 }
 function readSaved(){
   try{ return JSON.parse(localStorage.getItem(STORE_PREFIX + eventId) || 'null'); }catch(e){ return null; }
@@ -426,29 +455,42 @@ function readSaved(){
 
 /* ───────────────────────── Rendering ───────────────────────── */
 
-function chip(c){ return RH.chipHTML(c); }
 function sortChips(ids){
   const order = ['tank', 'healer', 'melee', 'ranged', ''];
   return ids.map(chipById).filter(Boolean)
     .sort((a, b) => order.indexOf(a.bucket) - order.indexOf(b.bucket) || a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name));
 }
 
-function tallyHTML(g){
-  const list = groups[g].map(chipById);
-  const other = 3 - g;
-  const otherList = groups[other].map(chipById);
-  const roles = BUCKETS.map(([k, label]) => {
-    const n = list.filter(c => c.bucket === k).length;
-    const diff = n !== otherList.filter(c => c.bucket === k).length;
-    return '<span' + (diff ? ' class="sp-diff"' : '') + '>' + label + ' <b>' + n + '</b></span>';
-  }).join('');
-  const unknown = list.filter(c => !c.bucket).length;
+// A chip, marked when an officer moved it into another role than the one it signed up as.
+function chipFor(c){
+  if(c.bucket === c.signedBucket) return RH.chipHTML(c);
+  return RH.chipHTML(Object.assign({}, c, { tag: [c.tag, 'was ' + (c.signedBucket || 'none')].filter(Boolean).join(' · ') }))
+    .replace(/class="stag [^"]*"(?=>[^<]*was )/, 'class="stag moved"');
+}
+
+function classLine(g){
   const classes = {};
-  list.forEach(c => { if(c.cls) classes[c.cls] = (classes[c.cls] || 0) + 1; });
-  const clsLine = Object.keys(classes).sort().map(k =>
-    '<span style="color:' + RH.CLASS_COLORS[k] + '">' + k + ' <b>' + classes[k] + '</b></span>').join('');
-  return '<div class="tally-line">' + roles + (unknown ? '<span>No role <b>' + unknown + '</b></span>' : '') + '</div>' +
-    (clsLine ? '<div class="tally-line">' + clsLine + '</div>' : '');
+  groups[g].map(chipById).forEach(c => { if(c.cls) classes[c.cls] = (classes[c.cls] || 0) + 1; });
+  return '<div class="sp-classes">' + Object.keys(classes).sort().map(k =>
+    '<span style="color:' + RH.CLASS_COLORS[k] + '">' + k + ' <b>' + classes[k] + '</b></span>').join('') + '</div>';
+}
+
+function renderSplit(){
+  const inRole = (g, k) => sortChips(groups[g]).filter(c => c.bucket === k);
+  const rows = BUCKETS.slice();
+  if([1, 2].some(g => inRole(g, '').length)) rows.push(['', 'No role']);
+  let html = '<div class="sp-corner sp-top"></div>' + [1, 2].map(g =>
+    '<div class="sp-ghead sp-top g' + g + '"><div class="group-head"><span>Group ' + g + '</span><span>' +
+      groups[g].length + '/' + GROUP_SIZE + '</span></div>' + classLine(g) + '</div>').join('');
+  rows.forEach(([k, label]) => {
+    const a = inRole(1, k), b = inRole(2, k);
+    const n = a.length === b.length ? '<b>' + a.length + '</b> · <b>' + b.length + '</b>'
+      : '<span class="sp-diff"><b>' + a.length + '</b> · <b>' + b.length + '</b></span>';
+    html += '<div class="sp-role"><span class="name">' + label + '</span><span class="n">' + n + '</span></div>' +
+      [[1, a], [2, b]].map(([g, list]) =>
+        '<div class="sp-cell" data-drop="' + g + '" data-bucket="' + k + '">' + list.map(chipFor).join('') + '</div>').join('');
+  });
+  document.getElementById('split').innerHTML = html;
 }
 
 function renderAll(){
@@ -456,20 +498,19 @@ function renderAll(){
   const free = pool.filter(c => !placed.has(c.id));
   const firm = free.filter(c => c.status === 'active');
   const reserve = free.filter(c => c.status !== 'active');
-  document.getElementById('pool').innerHTML = sortChips(firm.map(c => c.id)).map(chip).join('') ||
+  document.getElementById('pool').innerHTML = sortChips(firm.map(c => c.id)).map(chipFor).join('') ||
     '<span class="pool-empty">' + (pool.length ? 'Everyone who signed up is in a group.' : 'No signups loaded.') + '</span>';
   document.getElementById('reserveWrap').hidden = !reserve.length;
-  document.getElementById('reservePool').innerHTML = sortChips(reserve.map(c => c.id)).map(chip).join('');
-  [1, 2].forEach(g => {
-    document.getElementById('list' + g).innerHTML = sortChips(groups[g]).map(chip).join('') || '<span class="pool-empty">Drop raiders here</span>';
-    document.getElementById('count' + g).textContent = groups[g].length + '/' + GROUP_SIZE;
-    document.getElementById('tally' + g).innerHTML = tallyHTML(g);
-  });
+  document.getElementById('reservePool').innerHTML = sortChips(reserve.map(c => c.id)).map(chipFor).join('');
+  renderSplit();
 }
 
 function groupsText(){
   const head = eventInfo ? eventInfo.title + (eventInfo.when ? ' — ' + eventInfo.when : '') + '\n' : '';
-  return head + [1, 2].map(g => 'Group ' + g + ': ' + sortChips(groups[g]).map(c => c.name).join(', ')).join('\n');
+  return head + [1, 2].map(g => 'Group ' + g + '\n' + BUCKETS.concat([['', 'No role']]).map(([k, label]) => {
+    const names = sortChips(groups[g]).filter(c => c.bucket === k).map(c => c.name);
+    return names.length ? '  ' + label + ': ' + names.join(', ') : '';
+  }).filter(Boolean).join('\n')).join('\n\n');
 }
 
 /* ───────────────────────── Wiring ───────────────────────── */
@@ -520,10 +561,10 @@ document.addEventListener('drop', e => {
   const onChip = e.target.closest('.chip');
   if(!g) toPool(id);
   else if(onChip && onChip.dataset.id !== id) swap(id, onChip.dataset.id);
-  else place(id, g);
+  else place(id, g, zone.dataset.bucket);
 });
 document.addEventListener('dblclick', e => {
-  const c = e.target.closest && e.target.closest('.group-list .chip');
+  const c = e.target.closest && e.target.closest('.sp-cell .chip');
   if(c) toPool(c.dataset.id);
 });
 

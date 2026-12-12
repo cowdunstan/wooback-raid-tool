@@ -60,6 +60,14 @@
   .fr-gear-item a:hover{text-decoration:underline;}
   .fr-gear-ench{display:block;font-size:11px;color:#1eff00;}
   .fr-gear-note{font-size:12.5px;color:var(--text-dim);margin:0;}
+  .fr-loot{margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--panel-line);display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 18px;}
+  .fr-loot h3{font-size:11.5px;font-weight:600;color:var(--text-dim);margin:0 0 4px;text-transform:uppercase;letter-spacing:.5px;}
+  .fr-loot ul{list-style:none;margin:0;padding:0;font-size:12.5px;}
+  .fr-loot li{padding:2px 0;display:flex;gap:8px;min-width:0;}
+  .fr-loot li a,.fr-loot li .fr-loot-name{color:var(--text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .fr-loot li a:hover{text-decoration:underline;}
+  .fr-loot-when{color:var(--text-dim);flex-shrink:0;width:52px;}
+  .fr-loot-tag{color:var(--text-dim);font-size:11px;flex-shrink:0;}
   .q0{color:#9d9d9d !important}.q1{color:#fff !important}.q2{color:#1eff00 !important}.q3{color:#0070dd !important}
   .q4{color:#a335ee !important}.q5{color:#ff8000 !important}
   .fr-pick-cell{width:28px;padding-right:0 !important;}
@@ -122,7 +130,7 @@
     </div>
 
     <h1>Forever roster</h1>
-    <p class="subtitle">Everyone in wooback on WoW Forever, straight from Blizzard. Click a character to see what they're wearing<span data-officer-only>, tick up to four to compare their gear side by side</span>, and claim your own with <b>That's me</b>. Characters show up from level 10, once they've logged out.</p>
+    <p class="subtitle">Everyone in wooback on WoW Forever, straight from Blizzard. Click a character to see what they're wearing and the loot they've won<span data-officer-only>, tick up to four to compare their gear side by side</span>, and claim your own with <b>That's me</b>. Characters show up from level 10, once they've logged out.</p>
 
     <p id="status" class="apply-status"></p>
 
@@ -181,6 +189,8 @@ let query = '';
 const open = new Set();    // slugs whose gear row is showing
 const gear = {};           // slug → PlayerGear | { error }
 const pending = {};        // slug → the in-flight gear request, so two views share one fetch
+let loot = null;           // the Forever loot log, fetched once on the first open row
+let lootPending = null;
 
 // The comparison: the ticked characters in the order they were ticked, kept in the URL
 // (#compare=a,b) so a comparison can be pasted to someone. Four columns is as many as reads.
@@ -339,6 +349,52 @@ function renderCompare(){
   el.hidden = false;
 }
 
+// The whole loot log once, shared by every open row. A failure leaves loot an { error }.
+function ensureLoot(){
+  if(loot && !loot.error) return Promise.resolve();
+  if(lootPending) return lootPending;
+  lootPending = (async () => {
+    try{
+      const res = await api('/api/forever/loot');
+      loot = res.ok ? await res.json() : { error: await detail(res, 'Could not load loot (HTTP ' + res.status + ').') };
+    }catch(e){
+      loot = { error: 'Could not reach the guild tools.' };
+    }
+    lootPending = null;
+    render();
+  })();
+  return lootPending;
+}
+
+function lootItem(a){
+  return a.itemId
+    ? '<a href="' + esc(wowheadHref(a.itemId)) + '" target="_blank" rel="noopener" data-wowhead="' + esc(wowheadTip(a.itemId, '')) + '">' + esc(a.itemName) + '</a>'
+    : '<span class="fr-loot-name">' + esc(a.itemName) + '</span>';
+}
+const lootDate = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month:'short', day:'numeric' }); };
+
+// What this character has won and bid on, from the loot log (forever-loot.html).
+function lootBlock(slug){
+  if(!loot) return '<div class="fr-loot"><p class="fr-gear-note">Loading loot…</p></div>';
+  if(loot.error) return '<div class="fr-loot"><p class="fr-gear-note">' + esc(loot.error) + '</p></div>';
+  const won = loot.filter(a => a.winnerSlug === slug);
+  const rolled = [];
+  loot.forEach(a => (a.rolls || []).forEach(r => { if(r.playerSlug === slug) rolled.push({ a, r }); }));
+  const lost = rolled.filter(x => x.a.winnerSlug !== slug);
+  if(!won.length && !rolled.length) return '<div class="fr-loot"><p class="fr-gear-note">No loot won or rolled on yet.</p></div>';
+  const wonList = won.length
+    ? '<ul>' + won.map(a => '<li><span class="fr-loot-when">' + esc(lootDate(a.awardedAt)) + '</span>' + lootItem(a) +
+        (a.offSpec ? '<span class="fr-loot-tag">OS</span>' : '') + '</li>').join('') + '</ul>'
+    : '<p class="fr-gear-note">Nothing yet.</p>';
+  const lostList = lost.length
+    ? '<ul>' + lost.map(({ a, r }) => '<li><span class="fr-loot-when">' + esc(lootDate(a.awardedAt)) + '</span>' + lootItem(a) +
+        '<span class="fr-loot-tag">' + esc(r.amount) + (r.classification ? ' ' + esc(r.classification) : '') +
+        ' · ' + (a.disenchanted ? 'disenchanted' : 'to ' + esc(a.winner || '?')) + '</span></li>').join('') + '</ul>'
+    : '<p class="fr-gear-note">Nothing lost yet.</p>';
+  return '<div class="fr-loot"><div><h3>Won (' + won.length + ')</h3>' + wonList + '</div>' +
+    '<div><h3>Rolled on, lost (' + lost.length + ' of ' + rolled.length + ' bids)</h3>' + lostList + '</div></div>';
+}
+
 function gearRow(slug){
   const g = gear[slug];
   let body;
@@ -353,7 +409,7 @@ function gearRow(slug){
         itemMarkup(bySlot[k]) + '</span></div>';
     }).join('') + '</div>';
   }
-  return '<tr class="fr-gear" data-gear="' + esc(slug) + '"><td colspan="' + COLS + '">' + body + '</td></tr>';
+  return '<tr class="fr-gear" data-gear="' + esc(slug) + '"><td colspan="' + COLS + '">' + body + lootBlock(slug) + '</td></tr>';
 }
 
 function render(){
@@ -394,6 +450,7 @@ function render(){
 async function toggleGear(slug){
   if(open.has(slug)){ open.delete(slug); render(); return; }
   open.add(slug);
+  ensureLoot();
   render();
   await ensureGear(slug);
 }

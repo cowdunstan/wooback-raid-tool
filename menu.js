@@ -522,6 +522,7 @@ const FOREVER_NAV_LINKS = [
   { href:'forever-roster.html',    label:'Roster' },
   { href:'forever-teams.html',     label:'Iron & Storm teams',    officer:true },
   { href:'forever-split.html',     label:'Split roster',          officer:true },
+  { href:'forever-loot.html',      label:'Loot' },
   { href:'apply.html',             label:'Apply to wooback' },
   { href:'applications.html',      label:'Applications',          officer:true },
   { href:'application-stats.html', label:'Application stats',     officer:true },

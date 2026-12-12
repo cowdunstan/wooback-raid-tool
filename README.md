@@ -31,7 +31,7 @@ under **`/legacy/`**.
 /photobook.html      any signed-in member — the guild photobook, moderated and AI-tagged
 /forever-roster.html any signed-in member — the WoW Forever guild roster, live from Blizzard
 /forever-teams.html  officers — assigning Forever characters to the Iron and Storm raid teams
-/forever-split.html  officers — one Iron or Storm Raid-Helper signup split into two 10-mans
+/forever-split.html  officers — one Iron or Storm channel's Raid-Helper signup split into two 10-mans
 /styles.css /menu.js /app.js /groups.js /loot-prio.js /my-priority.js /loot-sheet.js
 /apply-questions.js  the application's question list, shared by apply, applications, application-stats
 /launch-questions.js the launch poll's question list, shared by launch + launch-responses
@@ -179,9 +179,10 @@ session.
 - **`forever-split.html`** *(root, officers only)* — divides one 20-man Raid-Helper signup into
   two even **10-mans**. It opens on the nearest upcoming **Iron** or **Storm** signup (one that
   started up to three hours ago still counts); the team buttons jump to that team's nearest, and
-  the dropdown offers every upcoming signup, then recent ones. Raid-Helper has no notion of the
-  teams, so an event belongs to one when its title, description or channel contains the word
-  `iron` or `storm`; one naming neither shows only under **Any signup**. Each signup is matched to
+  the dropdown offers every upcoming signup, then recent ones. An event's team is the Discord
+  channel it was posted in: one whose name contains `iron` or `storm` (Raid-Helper's
+  `channelName`). The title plays no part. A signup in any other channel shows only under
+  **Any signup**. Each signup is matched to
   a Forever character by the Discord id that made it (its owner) or else by name, and the role
   an officer set on `forever-teams.html` decides tank and healer over the one signed up under;
   DPS split melee/ranged from the signup, then spec and class. A raider who isn't on that raid's

@@ -1,0 +1,66 @@
+name: Post next weekend's Iron & Storm raids
+
+# Every Saturday, posts the following weekend's Raid-Helper signups for the WoW
+# Forever raid teams, Iron and Storm, by calling the Raid-Helper API directly —
+# no backend involvement. The API key is the same `/apikey` server token the
+# backend uses to read signups; it also creates events.
+#
+# Configure under Settings → Secrets and variables → Actions:
+#   Secret     RAIDHELPER_API_KEY     the /apikey token
+#   Variables  RH_LEADER_ID           Discord user id of the leader       (required)
+#              RH_IRON_CHANNEL_ID     channel Iron's events post in       (required)
+#              RH_STORM_CHANNEL_ID    channel Storm's events post in      (required)
+#              RH_TEMPLATE_ID         Raid-Helper template id             (optional)
+#
+# The raid times live here, below, rather than in a variable: Iron Sat + Sun
+# 08:30 and Storm Sat + Sun 09:00, US Eastern. A variable of the same name
+# (RH_IRON_RAIDS, RH_STORM_RAIDS, RH_TIMEZONE) overrides them without a commit.
+# Optional per-team variables:
+#              RH_IRON_TITLE / RH_STORM_TITLE, RH_IRON_DESCRIPTION / RH_STORM_DESCRIPTION,
+#              RH_IRON_TEMPLATE_ID / RH_STORM_TEMPLATE_ID,
+#              RH_IRON_LEADER_ID / RH_STORM_LEADER_ID                     (optional)
+#
+# A run posts the week starting seven days after it, which from the Saturday
+# cron is the next weekend, a week ahead. It skips any raid already posted, so
+# "Run workflow" is safe to repeat. Run it once by hand and check the posted
+# times before relying on the schedule.
+on:
+  schedule:
+    - cron: '7 11 * * 6'   # 11:07 UTC every Saturday — off the top of the hour
+                           # to dodge GitHub's cron dispatch lag
+  workflow_dispatch: {}
+
+# One run at a time; never post a week twice by racing.
+concurrency:
+  group: weekly-raid-events
+  cancel-in-progress: false
+
+jobs:
+  create-events:
+    name: Post Iron + Storm events
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Create events
+        run: node scripts/create-weekly-events.mjs
+        env:
+          RAIDHELPER_API_KEY: ${{ secrets.RAIDHELPER_API_KEY }}
+          RH_SERVER_ID: ${{ vars.RH_SERVER_ID }}
+          RH_LEADER_ID: ${{ vars.RH_LEADER_ID }}
+          RH_TEMPLATE_ID: ${{ vars.RH_TEMPLATE_ID }}
+          RH_TIMEZONE: ${{ vars.RH_TIMEZONE || 'America/New_York' }}
+          RH_IRON_RAIDS: ${{ vars.RH_IRON_RAIDS || 'Sat 08:30, Sun 08:30' }}
+          RH_IRON_CHANNEL_ID: ${{ vars.RH_IRON_CHANNEL_ID }}
+          RH_IRON_TITLE: ${{ vars.RH_IRON_TITLE }}
+          RH_IRON_DESCRIPTION: ${{ vars.RH_IRON_DESCRIPTION }}
+          RH_IRON_LEADER_ID: ${{ vars.RH_IRON_LEADER_ID }}
+          RH_IRON_TEMPLATE_ID: ${{ vars.RH_IRON_TEMPLATE_ID }}
+          RH_STORM_RAIDS: ${{ vars.RH_STORM_RAIDS || 'Sat 09:00, Sun 09:00' }}
+          RH_STORM_CHANNEL_ID: ${{ vars.RH_STORM_CHANNEL_ID }}
+          RH_STORM_TITLE: ${{ vars.RH_STORM_TITLE }}
+          RH_STORM_DESCRIPTION: ${{ vars.RH_STORM_DESCRIPTION }}
+          RH_STORM_LEADER_ID: ${{ vars.RH_STORM_LEADER_ID }}
+          RH_STORM_TEMPLATE_ID: ${{ vars.RH_STORM_TEMPLATE_ID }}

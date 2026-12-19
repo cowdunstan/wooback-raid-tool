@@ -20,6 +20,11 @@ name: Post next weekend's Iron & Storm raids
 #              RH_IRON_TEMPLATE_ID / RH_STORM_TEMPLATE_ID,
 #              RH_IRON_LEADER_ID / RH_STORM_LEADER_ID                     (optional)
 #
+# The ids (leader, channel, template, server) may be saved as either a variable
+# or a secret; a variable wins when both exist. They aren't sensitive, but
+# Secrets is where people tend to put them, and a run that can't see one fails
+# with "Missing required env".
+#
 # A run posts the week starting seven days after it, which from the Saturday
 # cron is the next weekend, a week ahead. It skips any raid already posted, so
 # "Run workflow" is safe to repeat. Run it once by hand and check the posted
@@ -48,19 +53,19 @@ jobs:
         run: node scripts/create-weekly-events.mjs
         env:
           RAIDHELPER_API_KEY: ${{ secrets.RAIDHELPER_API_KEY }}
-          RH_SERVER_ID: ${{ vars.RH_SERVER_ID }}
-          RH_LEADER_ID: ${{ vars.RH_LEADER_ID }}
-          RH_TEMPLATE_ID: ${{ vars.RH_TEMPLATE_ID }}
+          RH_SERVER_ID: ${{ vars.RH_SERVER_ID || secrets.RH_SERVER_ID }}
+          RH_LEADER_ID: ${{ vars.RH_LEADER_ID || secrets.RH_LEADER_ID }}
+          RH_TEMPLATE_ID: ${{ vars.RH_TEMPLATE_ID || secrets.RH_TEMPLATE_ID }}
           RH_TIMEZONE: ${{ vars.RH_TIMEZONE || 'America/New_York' }}
           RH_IRON_RAIDS: ${{ vars.RH_IRON_RAIDS || 'Sat 08:30, Sun 08:30' }}
-          RH_IRON_CHANNEL_ID: ${{ vars.RH_IRON_CHANNEL_ID }}
+          RH_IRON_CHANNEL_ID: ${{ vars.RH_IRON_CHANNEL_ID || secrets.RH_IRON_CHANNEL_ID }}
           RH_IRON_TITLE: ${{ vars.RH_IRON_TITLE }}
           RH_IRON_DESCRIPTION: ${{ vars.RH_IRON_DESCRIPTION }}
-          RH_IRON_LEADER_ID: ${{ vars.RH_IRON_LEADER_ID }}
-          RH_IRON_TEMPLATE_ID: ${{ vars.RH_IRON_TEMPLATE_ID }}
+          RH_IRON_LEADER_ID: ${{ vars.RH_IRON_LEADER_ID || secrets.RH_IRON_LEADER_ID }}
+          RH_IRON_TEMPLATE_ID: ${{ vars.RH_IRON_TEMPLATE_ID || secrets.RH_IRON_TEMPLATE_ID }}
           RH_STORM_RAIDS: ${{ vars.RH_STORM_RAIDS || 'Sat 09:00, Sun 09:00' }}
-          RH_STORM_CHANNEL_ID: ${{ vars.RH_STORM_CHANNEL_ID }}
+          RH_STORM_CHANNEL_ID: ${{ vars.RH_STORM_CHANNEL_ID || secrets.RH_STORM_CHANNEL_ID }}
           RH_STORM_TITLE: ${{ vars.RH_STORM_TITLE }}
           RH_STORM_DESCRIPTION: ${{ vars.RH_STORM_DESCRIPTION }}
-          RH_STORM_LEADER_ID: ${{ vars.RH_STORM_LEADER_ID }}
-          RH_STORM_TEMPLATE_ID: ${{ vars.RH_STORM_TEMPLATE_ID }}
+          RH_STORM_LEADER_ID: ${{ vars.RH_STORM_LEADER_ID || secrets.RH_STORM_LEADER_ID }}
+          RH_STORM_TEMPLATE_ID: ${{ vars.RH_STORM_TEMPLATE_ID || secrets.RH_STORM_TEMPLATE_ID }}

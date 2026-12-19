@@ -1005,6 +1005,12 @@ Configure it under *Settings → Secrets and variables → Actions*:
 | `RH_IRON_TITLE`, `RH_IRON_DESCRIPTION`, `RH_IRON_LEADER_ID` (and `STORM_`) | variable | Optional per-team overrides. The default title is `Iron Raid` / `Storm Raid`. |
 | `RH_SERVER_ID` | variable | The Discord server. Defaults to wooback's. |
 
+The ids (`RH_LEADER_ID`, the channel ids, the template ids, `RH_SERVER_ID`) can be
+saved either as variables or as secrets. If both exist, the variable is used. They
+aren't sensitive, but people often save them under Secrets, and a run that can't
+see a required one fails with `Missing required env`. The times, timezone, titles and
+descriptions are read only from variables.
+
 A config mistake, such as a malformed time or a missing channel, fails the run before
 anything is posted. After setting the variables, run the workflow once by hand and
 check the times in Discord before relying on the schedule.

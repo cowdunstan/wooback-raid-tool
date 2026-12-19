@@ -36,12 +36,14 @@
 //   per team, T = IRON or STORM:
 //   RH_T_RAIDS           "Day HH:MM, …"      the team's raid times; unset → team skipped
 //   RH_T_CHANNEL_ID      (required if RAIDS) channel the team's events post in
-//   RH_T_TITLE           (optional)          event title (default "Iron Raid" / "Storm Raid")
+//   RH_T_TITLE           (optional)          event title; replaces the default, team and day,
+//                                            e.g. "Iron Saturday" / "Storm Sunday"
 //   RH_T_DESCRIPTION     (optional)          event description (defaults to the title)
 //   RH_T_LEADER_ID / RH_T_TEMPLATE_ID       (optional) per-team overrides
 
 const API = 'https://raid-helper.dev/api';
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TEAMS = [
   { key: 'IRON', name: 'Iron' },
   { key: 'STORM', name: 'Storm' },
@@ -152,8 +154,8 @@ for (const team of TEAMS) {
   const channelId = need(`RH_${team.key}_CHANNEL_ID`);
   const leaderId = env(`RH_${team.key}_LEADER_ID`) || need('RH_LEADER_ID');
   const templateId = env(`RH_${team.key}_TEMPLATE_ID`) || env('RH_TEMPLATE_ID');
-  const title = env(`RH_${team.key}_TITLE`) || `${team.name} Raid`;
-  const description = env(`RH_${team.key}_DESCRIPTION`) || title;
+  const titleOverride = env(`RH_${team.key}_TITLE`);
+  const descriptionOverride = env(`RH_${team.key}_DESCRIPTION`);
 
   for (const r of parseRaids(`RH_${team.key}_RAIDS`, raw)) {
     // Days 7–13 after today: from a Saturday run, next weekend, not this one.
@@ -161,6 +163,9 @@ for (const team of TEAMS) {
       const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + k));
       if (day.getUTCDay() !== r.dow) continue;
       const date = zonedTimestamp(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), r.h, r.min, timeZone);
+      // Named by team and day ("Iron Saturday"), so a signup says which night it is.
+      const title = titleOverride || `${team.name} ${DAY_NAMES[r.dow]}`;
+      const description = descriptionOverride || title;
       const body = { leaderId, channelId, title, description, date: String(date) };
       if (templateId) body.templateId = templateId;
       raids.push({ label: `${team.name} ${DAYS[r.dow]}`, channelId, date, body });

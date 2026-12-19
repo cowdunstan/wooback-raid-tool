@@ -1002,7 +1002,7 @@ Configure it under *Settings → Secrets and variables → Actions*:
 | `RH_TEMPLATE_ID` | variable | The Raid-Helper template. Optional; `RH_IRON_TEMPLATE_ID` / `RH_STORM_TEMPLATE_ID` override it per team. |
 | `RH_IRON_RAIDS` / `RH_STORM_RAIDS` | variable | Optional. Overrides the team's times above, e.g. `Sat 08:30, Sun 08:30`. |
 | `RH_TIMEZONE` | variable | Optional. Overrides `America/New_York`. |
-| `RH_IRON_TITLE`, `RH_IRON_DESCRIPTION`, `RH_IRON_LEADER_ID` (and `STORM_`) | variable | Optional per-team overrides. The default title is `Iron Raid` / `Storm Raid`. |
+| `RH_IRON_TITLE`, `RH_IRON_DESCRIPTION`, `RH_IRON_LEADER_ID` (and `STORM_`) | variable | Optional per-team overrides. The default title is the team and the day: `Iron Saturday`, `Iron Sunday`, `Storm Saturday`, `Storm Sunday`. A title override replaces it on both days. |
 | `RH_SERVER_ID` | variable | The Discord server. Defaults to wooback's. |
 
 The ids (`RH_LEADER_ID`, the channel ids, the template ids, `RH_SERVER_ID`) can be
